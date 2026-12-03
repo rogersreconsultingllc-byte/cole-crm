@@ -1342,6 +1342,7 @@ const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition
 const LISTEN = { rec: null, on: false, c: null, finals: [], interim: '', started: 0, timer: null, node: null }
 function stopRec() {
   LISTEN.on = false
+  LISTEN.node?.classList.remove('mic-on')
   try { LISTEN.rec?.stop() } catch { }
   LISTEN.rec = null
   clearInterval(LISTEN.timer); LISTEN.timer = null
@@ -1400,6 +1401,7 @@ function paintCall(node, c) {
     // Chrome ends recognition after a pause; keep it going until Cole hangs up
     rec.onend = () => { if (LISTEN.on && LISTEN.rec === rec) { try { rec.start() } catch { } } }
     LISTEN.rec = rec; LISTEN.on = true
+    node.classList.add('mic-on')
     try { rec.start() } catch { }
     if (!LISTEN.started) LISTEN.started = Date.now()
     clearInterval(LISTEN.timer); LISTEN.timer = setInterval(() => { clock.textContent = 'On call · ' + elapsed() }, 1000)
@@ -1418,12 +1420,15 @@ function paintCall(node, c) {
   node.replaceChildren(el('div', { class: 'lwrap dark' },
     el('header', { class: 'lhead' },
       el('div', { class: 'lbrand', text: 'Call Mode' }), status,
+      inQueue(c.id) ? el('span', { class: 'lqueue', text: `Call ${QUEUE.ids.indexOf(c.id) + 1} of ${QUEUE.ids.length}` }) : null,
       el('span', { class: 'lsub', text: 'Use a headset so only your voice is picked up' }),
+      inQueue(c.id) ? el('button', { class: 'lx', title: 'Skip without logging', onclick: () => { const i = QUEUE.ids.indexOf(c.id); const nx = [...QUEUE.ids.slice(i + 1), ...QUEUE.ids.slice(0, i)].filter(id => !QUEUE.done.has(id)).map(contactById).find(Boolean); if (nx) { DRAWER.id = nx.id; refreshDrawer(true); openListen(nx) } else toast('No one left on the list') } }, 'Skip →') : null,
       el('button', { class: 'lx', onclick: () => { if (!LISTEN.finals.length || confirm('Close without saving this call?')) closeListen() } }, 'Close')),
     el('div', { class: 'lbody' },
       el('section', { class: 'lleft' },
         clock,
-        el('h1', { text: c.name }),
+        el('div', { class: 'lname' }, el('span', { class: 'pri ' + (c.priority || 'C'), text: c.priority || 'C' }), el('h1', { text: c.name })),
+        c.company ? el('div', { class: 'lco', text: c.company }) : null,
         p ? el('a', { class: 'laddr', href: mapLink(p), target: '_blank', rel: 'noopener', text: [p.address, p.city].filter(Boolean).join(', ') }) : null,
         el('div', { class: 'lfacts' },
           el('span', { text: `${c.priority || 'C'} · ${c.contact_type || 'Seller'}` }),
@@ -1432,6 +1437,7 @@ function paintCall(node, c) {
         tel ? el('a', { class: 'lcall', href: tel, onclick: () => { setTimeout(() => { if (!LISTEN.on) begin() }, 1200) } }, el('span', { text: 'Call' }), el('b', { text: num })) : el('div', { class: 'muted', text: 'No phone number on this contact' }),
         el('div', { class: 'lactions' }, startBtn, reviewBtn)),
       el('section', { class: 'lright' },
+        el('div', { class: 'lwave', 'aria-hidden': 'true' }, Array.from({ length: 28 }, (_, i) => el('i', { style: `animation-delay:-${(i * .13 % 1.1).toFixed(2)}s` }))),
         el('div', { class: 'llabel', text: 'What you said' }), said,
         el('div', { class: 'llabel', text: 'Picked up so far' }), chips))))
   refresh()
@@ -1518,17 +1524,17 @@ function paintReview(node, c) {
       el('button', { class: 'lx', onclick: () => { if (confirm('Close without saving this call?')) closeListen() } }, 'Close')),
     el('div', { class: 'lbody' },
       el('section', { class: 'lleft review' },
-        el('h1', { text: c.name }),
+        el('div', { class: 'lname' }, el('span', { class: 'pri ' + (c.priority || 'C'), text: c.priority || 'C' }), el('h1', { text: c.name })),
         el('div', { class: 'f' }, 'Outcome', outBtns),
         meetRow,
-        tagWrap,
+        tagWrap),
+      el('section', { class: 'lright review-side' },
         el('label', { class: 'f' }, 'Note', note),
         el('div', { class: 'row3' }, el('label', { class: 'f' }, 'Priority', pri), el('label', { class: 'f' }, 'Next date', nextDate), el('label', { class: 'f' }, 'Time (blank = call block)', nextTime)),
         err,
-        el('div', { class: 'lactions' }, save)),
-      el('section', { class: 'lright' },
-        el('div', { class: 'llabel', text: 'What you said' }),
-        LISTEN.finals.length ? el('div', { class: 'lsaid' }, LISTEN.finals.map(t => el('p', { text: '“' + t + '”' }))) : el('p', { class: 'lhint', text: 'Nothing was picked up — pick the outcome yourself.' }),
+        el('div', { class: 'lactions' }, save),
+        el('div', { class: 'llabel', style: 'margin-top:6px', text: 'What you said' }),
+        LISTEN.finals.length ? el('div', { class: 'lsaid small' }, LISTEN.finals.map(t => el('p', { text: '“' + t + '”' }))) : el('p', { class: 'lhint', text: 'Nothing was picked up — pick the outcome yourself.' }),
         el('label', { class: 'lkeep' }, keep, ' Keep what I said with this conversation (text only, no audio)')))))
 }
 
