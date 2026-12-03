@@ -1347,12 +1347,13 @@ function stopRec() {
   clearInterval(LISTEN.timer); LISTEN.timer = null
 }
 function closeListen() { stopRec(); LISTEN.node?.remove(); LISTEN.node = null; document.body.classList.remove('listening') }
-function openListen(c) {
+function openListen(c, { dial = false } = {}) {
   closeListen()
   LISTEN.c = c; LISTEN.finals = []; LISTEN.interim = ''; LISTEN.started = 0
   const node = el('div', { class: 'listen' })
   LISTEN.node = node; document.body.append(node); document.body.classList.add('listening')
   paintCall(node, c)
+  if (dial) LISTEN.dial?.()
 }
 const elapsed = () => { if (!LISTEN.started) return '0:00'; const s = Math.floor((Date.now() - LISTEN.started) / 1000); return `${Math.floor(s / 60)}:${pad(s % 60)}` }
 function primaryProp(c) { return propsFor(c.id).find(p => p.stage !== 'Dead') }
@@ -1407,6 +1408,8 @@ function paintCall(node, c) {
     startBtn.textContent = 'Pause'
   }
   startBtn.onclick = begin
+  // Dial through Webex (or the phone app), then start listening once the call app has opened
+  LISTEN.dial = tel ? () => { location.href = tel; setTimeout(() => { if (!LISTEN.on) begin() }, 1200) } : null
   reviewBtn.onclick = () => {
     if (LISTEN.interim) { LISTEN.finals.push(LISTEN.interim); LISTEN.interim = '' }
     stopRec(); paintReview(node, c)
@@ -1426,7 +1429,7 @@ function paintCall(node, c) {
           el('span', { text: `${c.priority || 'C'} · ${c.contact_type || 'Seller'}` }),
           last ? el('span', { text: 'Last: ' + fmt(last.talked_on) + ' — ' + String(last.notes || '').slice(0, 90) }) : el('span', { text: 'First conversation' })),
         el('div', { class: 'ltip', text: 'Say “a strategic analysis of the building,” not BOV or proposal.' }),
-        tel ? el('a', { class: 'lcall', href: tel, onclick: () => { if (!LISTEN.on) begin() } }, el('span', { text: 'Call' }), el('b', { text: num })) : el('div', { class: 'muted', text: 'No phone number on this contact' }),
+        tel ? el('a', { class: 'lcall', href: tel, onclick: () => { setTimeout(() => { if (!LISTEN.on) begin() }, 1200) } }, el('span', { text: 'Call' }), el('b', { text: num })) : el('div', { class: 'muted', text: 'No phone number on this contact' }),
         el('div', { class: 'lactions' }, startBtn, reviewBtn)),
       el('section', { class: 'lright' },
         el('div', { class: 'llabel', text: 'What you said' }), said,
@@ -1568,7 +1571,7 @@ function contactDetail(c) {
     el('div', { class: 'actions', style: 'margin-top:8px' },
       c.contact_type ? el('span', { class: 'tag ' + c.contact_type, text: c.contact_type }) : null,
       el('span', { class: 'muted', style: 'font-size:13px', text: (CADENCE[c.priority] || CADENCE.C).label + ' follow-up' }),
-      tel ? el('button', { class: 'btn small listen-btn', style: 'margin-left:auto', title: 'Opens Call Mode: dials and listens to your side, then fills in the outcome and tags', onclick: () => openListen(c) }, 'Call & listen') : null,
+      tel ? el('button', { class: 'btn small listen-btn', style: 'margin-left:auto', title: 'Opens Call Mode: dials and listens to your side, then fills in the outcome and tags', onclick: () => openListen(c, { dial: true }) }, 'Call & listen') : null,
       tel ? el('a', { class: 'btn small primary', href: tel }, 'Call ' + (isOtherPerson(c, calling) ? calling.person_name.split(' ')[0] + ' · ' : '') + callNum) : null,
       smsHref(callNum) ? el('a', { class: 'btn small', href: smsHref(callNum) }, 'Text') : null),
     el('div', { class: 'nextcall' }, el('span', { class: 'muted', text: 'Next call' }), el('b', { text: fmt(c.next_follow_up, LONG) + (c.next_follow_up ? ' · ' + (c.next_time ? fmtTime(c.next_time) : 'first call block') : '') }), c.next_note ? el('div', { text: c.next_note }) : null),
