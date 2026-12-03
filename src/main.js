@@ -239,6 +239,63 @@ function deniedView() {
     el('button', { class: 'btn', onclick: () => sb.auth.signOut() }, 'Sign out')))
 }
 
+/* ---------- Ambient layer: drifting glow bubbles, rising sparkles, mouse parallax, ripples, count-up numbers ---------- */
+const REDUCED = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+function mountAmbient() {
+  if (document.querySelector('.ambient')) return
+  const rnd = (a, b) => a + Math.random() * (b - a)
+  const glows = ['rgba(86,170,255,.20)', 'rgba(217,179,108,.16)', 'rgba(126,110,255,.15)', 'rgba(64,210,220,.13)']
+  const far = el('div', { class: 'amb-layer far' }), near = el('div', { class: 'amb-layer near' }), rise = el('div', { class: 'amb-rise' })
+  for (let i = 0; i < 9; i++) {
+    const size = rnd(180, 520)
+    far.append(el('i', { class: 'orb', style: `width:${size}px;height:${size}px;left:${rnd(-10, 90)}%;top:${rnd(-10, 85)}%;--c:${glows[i % glows.length]};animation-duration:${rnd(22, 46)}s;animation-delay:-${rnd(0, 30)}s` }))
+  }
+  for (let i = 0; i < 12; i++) {
+    const size = rnd(22, 90)
+    near.append(el('i', { class: 'bub', style: `width:${size}px;height:${size}px;left:${rnd(0, 96)}%;top:${rnd(0, 92)}%;animation-duration:${rnd(14, 30)}s;animation-delay:-${rnd(0, 20)}s` }))
+  }
+  for (let i = 0; i < 26; i++) {
+    const size = rnd(3, 9)
+    rise.append(el('i', { style: `width:${size}px;height:${size}px;left:${rnd(0, 100)}%;animation-duration:${rnd(16, 38)}s;animation-delay:-${rnd(0, 38)}s;--sway:${rnd(-40, 40)}px` }))
+  }
+  document.body.prepend(el('div', { class: 'ambient', 'aria-hidden': 'true' }, far, near, rise, el('div', { class: 'amb-spot' })))
+  if (REDUCED) return
+  let raf = 0
+  window.addEventListener('pointermove', e => {
+    if (raf) return
+    raf = requestAnimationFrame(() => {
+      raf = 0
+      const x = e.clientX / innerWidth - .5, y = e.clientY / innerHeight - .5
+      const r = document.documentElement.style
+      r.setProperty('--px', x.toFixed(3)); r.setProperty('--py', y.toFixed(3))
+      r.setProperty('--mx', e.clientX + 'px'); r.setProperty('--my', e.clientY + 'px')
+    })
+  }, { passive: true })
+  // Ripple on buttons, chips and tabs
+  document.addEventListener('pointerdown', e => {
+    const b = e.target.closest?.('.btn, .chip, .tabs button, .oc, .tchip, .lx-pill, .item')
+    if (!b || b.disabled) return
+    const r = b.getBoundingClientRect(), d = Math.max(r.width, r.height) * 1.6
+    const ink = el('span', { class: 'ripple', style: `width:${d}px;height:${d}px;left:${e.clientX - r.left - d / 2}px;top:${e.clientY - r.top - d / 2}px` })
+    if (getComputedStyle(b).position === 'static') b.style.position = 'relative'
+    b.style.overflow = 'hidden'; b.append(ink); setTimeout(() => ink.remove(), 650)
+  })
+}
+// Big numbers count up when a page opens
+function countUp(root) {
+  if (REDUCED) return
+  root.querySelectorAll('.stat b, .kpi-v, .lx-stat b, .lx-ringtxt b').forEach(n => {
+    const m = n.textContent.trim().match(/^(\d[\d,]*)(\.\d+)?(%?)$/)
+    if (!m) return
+    const end = parseFloat((m[1] + (m[2] || '')).replace(/,/g, '')), dec = (m[2] || '').length - 1, suf = m[3]
+    if (!(end > 0)) return
+    const t0 = performance.now(), dur = 700 + Math.min(600, end * 4)
+    const step = t => { const k = Math.min(1, (t - t0) / dur), v = end * (1 - Math.pow(1 - k, 3)); n.textContent = (dec > 0 ? v.toFixed(dec) : Math.round(v).toLocaleString()) + suf; if (k < 1) requestAnimationFrame(step) }
+    requestAnimationFrame(step)
+  })
+}
+mountAmbient()
+
 /* ---------- Desktop app (installable) ---------- */
 const INSTALL = { prompt: null }
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => { }))
@@ -275,7 +332,7 @@ function render({ soft } = {}) {
         el('button', { class: 'btn small ghost signout', onclick: () => sb.auth.signOut() }, 'Sign out'))),
     el('nav', { class: 'tabs' }, TABS.map(([k, label]) => el('button', { class: S.tab === k ? 'on' : '', onclick: () => go(k) }, label,
       k === 'today' && due ? el('span', { class: 'count', text: due }) : null))))
-  const main = el('main', { class: S.tab === 'map' ? 'full' : S.tab === 'pipeline' && S.pipeMode === 'board' ? 'wide' : '' })
+  const main = el('main', { class: (S.tab === 'map' ? 'full' : S.tab === 'pipeline' && S.pipeMode === 'board' ? 'wide' : '') + (soft ? '' : ' enter') })
   const view = { today: todayView, contacts: contactsView, prospects: prospectsView, pipeline: pipelineView, calendar: calendarView, map: mapView, buyers: buyersView, meetings: meetingsView, notes: notesView, holiday: holidayView, kpis: kpiView }[S.tab] || todayView
   const active = document.activeElement
   const focused = soft && active && active.dataset && active.dataset.keep
@@ -285,6 +342,7 @@ function render({ soft } = {}) {
   main.append(view())
   app.replaceChildren(top, main)
   document.documentElement.style.setProperty('--top-h', top.offsetHeight + 'px')
+  if (!soft) countUp(main)
   paintLive()
   if (soft) { window.scrollTo(0, scrollY); const b = document.querySelector('.board'); if (b && boardScroll) b.scrollLeft = boardScroll }
   if (focused) { const n = document.querySelector(`[data-keep="${focused}"]`); if (n) { n.focus(); try { n.setSelectionRange(caret, caret) } catch { } } }
