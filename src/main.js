@@ -5,6 +5,7 @@ import * as esri from 'esri-leaflet'
 import './style.css'
 import Papa from 'papaparse'
 import { parseCall, OUTCOMES, TAG_GROUPS, ALL_TAGS, addBusinessDays as addBiz } from './callparse.js'
+import { startBeachGL } from './beachgl.js'
 
 /* ---------- Config ---------- */
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || 'https://ucjicbvlctzrauahzvgf.supabase.co'
@@ -260,7 +261,9 @@ function mountAmbient() {
     el('div', { class: 'sky' }), stars, el('div', { class: 'moon' }), el('div', { class: 'horizon-glow' }),
     el('div', { class: 'sea' }, glint, swells),
     el('div', { class: 'shore' }, sand, el('div', { class: 'washes' }, wash('w1'), wash('w2'))),
-    el('div', { class: 'amb-spot' })))
+    el('div', { class: 'daywash' }), el('div', { class: 'amb-spot' })))
+  // Real-time rendered beach when the browser supports WebGL; the drawn scene above stays as the fallback
+  try { const host = document.querySelector('.ambient.beach'); if (startBeachGL(host, { reduced: REDUCED })) host.classList.add('gl-on') } catch (e) { console.warn('Beach renderer off:', e) }
   if (REDUCED) return
   let raf = 0
   window.addEventListener('pointermove', e => {
