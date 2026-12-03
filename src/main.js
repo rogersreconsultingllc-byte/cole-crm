@@ -1055,6 +1055,7 @@ async function logCall(c, { note, talked, priority, next, nextTime, nextNote, me
   if (tags && tags.length) row.tags = tags
   if (outcome) row.outcome = outcome
   if (transcript) row.transcript = transcript
+  if (talked === ymd(today())) row.called_at = nowIso() // exact time, for best-times-to-call
   const { error: e1 } = await sb.from('conversations').insert(row)
   if (e1) throw e1
   if (ph && phoneStatus && phoneStatus !== ph.status && !(phoneStatus === 'Voicemail' && ph.status === 'Good')) {
@@ -2852,12 +2853,122 @@ function kpiView() {
     el('p', { class: 'muted', style: 'margin:-6px 0 12px;font-size:13px', text: `Gold = game · green = target · yellow = floor · red = below floor${isThis ? ` (paced for day ${elapsed} of 5)` : ''}` }),
     el('div', { class: 'kpi-grid' }, cards),
     yearSection(),
+    bestTimesSection(),
     el('div', { class: 'section-title', text: 'Day by day' }),
     el('div', { class: 'card', style: 'overflow-x:auto' }, daily),
     el('div', { class: 'section-title', text: 'Last 8 weeks' }),
     el('div', { class: 'card', style: 'overflow-x:auto' }, trend),
     el('p', { class: 'muted', style: 'font-size:12.5px;margin-top:10px', text: 'Counted automatically: every outcome you tap on the Prospects tab and every call you log on a contact. Log meetings held, strategic analyses, exclusives, contracts and closings with the milestone buttons on each contact.' }))
 }
+/* ---------- KPIs: best times to call ---------- */
+// Every Prospects dial has an exact timestamp; calls logged on a contact card the same day carry one too (called_at).
+// "Pickup" = someone answered (spoke, reached, talked, meeting set, asked not to be called). Bad numbers are left out.
+const BT = { rows: null, loading: false, range: localStorage.getItem('btRange') || '90', metric: 'rate', at: 0 }
+const BT_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']
+const BT_HOURS = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+const BT_MIN = 8 // fewer dials than this in a slot = not enough to judge
+const _nyParts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', hourCycle: 'h23' })
+function nyDowHour(ts) {
+  const p = Object.fromEntries(_nyParts.formatToParts(new Date(ts)).map(x => [x.type, x.value]))
+  return { dow: BT_DAYS.indexOf(p.weekday), hour: +p.hour }
+}
+async function loadBestTimes() {
+  if (BT.loading || (BT.rows && Date.now() - BT.at < 60000)) return
+  BT.loading = true
+  const rows = []
+  for (let i = 0; ; i += 1000) {
+    const { data, error } = await sb.from('prospect_calls').select('outcome, called_at').order('id').range(i, i + 999)
+    if (error) { toast(error.message); break }
+    rows.push(...data); if (data.length < 1000) break
+  }
+  BT.rows = rows; BT.loading = false; BT.at = Date.now()
+  if (S.tab === 'kpis') render({ soft: true })
+}
+function dialKind(outcome) {
+  const o = String(outcome || '')
+  if (/^undo/i.test(o) || /^(wrong number|disconnected)/i.test(o)) return null
+  return /^(reached|do not call|spoke|talked)/i.test(o) ? 'pick' : 'dial'
+}
+function convDialKind(v) {
+  if (v.outcome) return ['Spoke', 'Meeting set', 'Not interested'].includes(v.outcome) ? 'pick' : ['Left voicemail', 'No answer'].includes(v.outcome) ? 'dial' : null
+  const k = convKind(v.notes)
+  return k === 'talk' || k === 'mset' ? 'pick' : k === 'na' || k === 'vm' ? 'dial' : null
+}
+function bestTimesGrid() {
+  const since = BT.range === 'all' ? 0 : Date.now() - Number(BT.range) * 864e5
+  const grid = BT_DAYS.map(() => BT_HOURS.map(() => ({ d: 0, p: 0 })))
+  let total = 0, picks = 0
+  const add = (ts, kind) => {
+    if (!kind || !ts || +new Date(ts) < since) return
+    const { dow, hour } = nyDowHour(ts), h = BT_HOURS.indexOf(hour)
+    if (dow < 0 || h < 0) return
+    grid[dow][h].d++; total++
+    if (kind === 'pick') { grid[dow][h].p++; picks++ }
+  }
+  for (const r of BT.rows || []) add(r.called_at, dialKind(r.outcome))
+  for (const v of S.convos) if (v.called_at) add(v.called_at, convDialKind(v))
+  return { grid, total, picks }
+}
+const hourLbl = h => `${((h + 11) % 12) + 1}${h < 12 ? 'am' : 'pm'}`
+function bestTimesSection() {
+  loadBestTimes()
+  if (!BT.rows) return [el('div', { class: 'section-title', text: 'Best times to call' }), el('div', { class: 'card empty', text: 'Loading your call times…' })]
+  const { grid, total, picks } = bestTimesGrid()
+  const overall = total ? picks / total : 0
+  const rate = c => c.d ? c.p / c.d : 0
+  // Row and column totals
+  const dayTot = grid.map(row => row.reduce((a, c) => ({ d: a.d + c.d, p: a.p + c.p }), { d: 0, p: 0 }))
+  const hourTot = BT_HOURS.map((_, h) => grid.reduce((a, row) => ({ d: a.d + row[h].d, p: a.p + row[h].p }), { d: 0, p: 0 }))
+  const maxRate = Math.max(.01, ...grid.flat().filter(c => c.d >= BT_MIN).map(rate))
+  const cell = c => {
+    if (!c.d) return el('td', { class: 'bt-cell none', text: '' })
+    const r = rate(c), thin = c.d < BT_MIN
+    const a = thin ? 0 : Math.min(1, r / maxRate)
+    return el('td', { class: 'bt-cell' + (thin ? ' thin' : '') + (a > .55 ? ' hot' : ''), style: thin ? null : `background: rgba(200,145,42,${(0.08 + a * 0.82).toFixed(2)})`, title: `${c.p} pickups / ${c.d} dials${thin ? ' — not enough calls yet' : ''}` },
+      el('b', { text: BT.metric === 'rate' ? pct(r) : String(c.p) }), el('span', { text: `${c.p}/${c.d}` }))
+  }
+  // Best 2-hour block per weekday (needs enough dials to trust)
+  const blocks = BT_DAYS.map((day, i) => {
+    let best = null
+    for (let h = 0; h < BT_HOURS.length - 1; h++) {
+      const c = { d: grid[i][h].d + grid[i][h + 1].d, p: grid[i][h].p + grid[i][h + 1].p }
+      if (c.d < BT_MIN * 2) continue
+      if (!best || rate(c) > rate(best.c)) best = { h, c }
+    }
+    return { day, best, tot: dayTot[i] }
+  })
+  const top = grid.flatMap((row, i) => row.map((c, h) => ({ i, h, c }))).filter(x => x.c.d >= BT_MIN).sort((a, b) => rate(b.c) - rate(a.c)).slice(0, 3)
+  const bestDay = dayTot.map((c, i) => ({ i, c })).filter(x => x.c.d >= BT_MIN).sort((a, b) => rate(b.c) - rate(a.c))[0]
+  const bestHour = hourTot.map((c, h) => ({ h, c })).filter(x => x.c.d >= BT_MIN).sort((a, b) => rate(b.c) - rate(a.c))[0]
+  const setRange = v => { BT.range = v; try { localStorage.setItem('btRange', v) } catch { } ; render({ soft: true }) }
+  const chip = (v, label) => el('button', { class: 'chip' + (BT.range === v ? ' on' : ''), onclick: () => setRange(v) }, label)
+  const mchip = (v, label) => el('button', { class: 'chip' + (BT.metric === v ? ' on' : ''), onclick: () => { BT.metric = v; render({ soft: true }) } }, label)
+
+  return [
+    el('div', { class: 'section-title', text: 'Best times to call' }),
+    el('div', { class: 'card bt' },
+      el('div', { class: 'bt-top' },
+        el('div', { class: 'filters', style: 'margin:0' }, chip('30', 'Last 30 days'), chip('90', 'Last 90 days'), chip('all', 'All time')),
+        el('div', { class: 'filters', style: 'margin:0' }, mchip('rate', 'Pickup rate'), mchip('count', 'Pickups'))),
+      el('div', { class: 'bt-sum' },
+        el('div', null, el('span', { text: 'Overall pickup rate' }), el('b', { text: pct(overall) }), el('small', { text: `${picks} pickups on ${total.toLocaleString()} dials` })),
+        el('div', null, el('span', { text: 'Best day' }), el('b', { text: bestDay ? BT_DAYS[bestDay.i] : '—' }), el('small', { text: bestDay ? `${pct(rate(bestDay.c))} · ${bestDay.c.p}/${bestDay.c.d}` : 'Need more calls' })),
+        el('div', null, el('span', { text: 'Best hour' }), el('b', { text: bestHour ? hourLbl(BT_HOURS[bestHour.h]) : '—' }), el('small', { text: bestHour ? `${pct(rate(bestHour.c))} · ${bestHour.c.p}/${bestHour.c.d}` : 'Need more calls' })),
+        el('div', null, el('span', { text: 'Top slots' }), el('b', { style: 'font-size:15px;line-height:1.5', text: top.length ? top.map(x => `${BT_DAYS[x.i]} ${hourLbl(BT_HOURS[x.h])}`).join(' · ') : '—' }), el('small', { text: top.length ? top.map(x => pct(rate(x.c))).join(' · ') : 'Need more calls' }))),
+      el('div', { style: 'overflow-x:auto' }, el('table', { class: 'bt-table' },
+        el('thead', null, el('tr', null, el('th', { text: '' }), BT_HOURS.map(h => el('th', { text: hourLbl(h) })), el('th', { class: 'tot', text: 'Day' }))),
+        el('tbody', null,
+          grid.map((row, i) => el('tr', null, el('th', { text: BT_DAYS[i] }), row.map(cell), el('td', { class: 'tot', text: dayTot[i].d ? pct(rate(dayTot[i])) : '—', title: `${dayTot[i].p}/${dayTot[i].d}` }))),
+          el('tr', { class: 'tot' }, el('th', { text: 'All' }), hourTot.map(c => el('td', { class: 'tot', text: c.d ? pct(rate(c)) : '—', title: `${c.p}/${c.d}` })), el('td', { class: 'tot', text: pct(overall) }))))),
+      el('div', { class: 'section-title', style: 'margin-top:18px', text: 'Suggested call blocks (best 2 hours each day)' }),
+      el('div', { class: 'bt-blocks' }, blocks.map(b => el('div', null,
+        el('span', { text: b.day }),
+        b.best ? el('b', { text: `${hourLbl(BT_HOURS[b.best.h])}–${hourLbl(BT_HOURS[b.best.h] + 2)}` }) : el('b', { class: 'muted', text: '—' }),
+        el('small', { text: b.best ? `${pct(rate(b.best.c))} pickup · ${b.best.c.p}/${b.best.c.d}` : 'Not enough calls yet' })))),
+      el('p', { class: 'muted', style: 'font-size:12.5px;margin:12px 0 0', text: `Pickup = someone answered (spoke, talked, meeting set, asked not to call). Voicemails and no answers count as dials; wrong and disconnected numbers are left out. Slots with fewer than ${BT_MIN} dials are faded — not enough to judge yet. Times are Eastern. Uses every Prospects dial plus calls logged on a contact card the same day (from Dec 3 on).` }))
+  ]
+}
+
 function openGoalYear() {
   const inp = el('input', { type: 'date', value: goalYearStart() })
   const form = el('form', { class: 'stack', onsubmit: e => { e.preventDefault(); try { localStorage.setItem('goalYearStart', inp.value) } catch { } ; closeDrawer(); render({ soft: true }) } },
