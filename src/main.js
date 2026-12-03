@@ -4,6 +4,7 @@ import 'leaflet/dist/leaflet.css'
 import * as esri from 'esri-leaflet'
 import './style.css'
 import Papa from 'papaparse'
+import { parseCall, OUTCOMES, TAG_GROUPS, ALL_TAGS, addBusinessDays as addBiz } from './callparse.js'
 
 /* ---------- Config ---------- */
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || 'https://ucjicbvlctzrauahzvgf.supabase.co'
@@ -238,6 +239,13 @@ function deniedView() {
     el('button', { class: 'btn', onclick: () => sb.auth.signOut() }, 'Sign out')))
 }
 
+/* ---------- Desktop app (installable) ---------- */
+const INSTALL = { prompt: null }
+if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => { }))
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); INSTALL.prompt = e; if (S.session) render({ soft: true }) })
+window.addEventListener('appinstalled', () => { INSTALL.prompt = null; toast('Cole CRM installed — open it from your Start menu or Dock'); render({ soft: true }) })
+async function installApp() { const p = INSTALL.prompt; if (!p) return; p.prompt(); try { await p.userChoice } catch { } INSTALL.prompt = null; render({ soft: true }) }
+
 /* ---------- Shell ---------- */
 const TABS = [['today', 'Today'], ['contacts', 'Contacts'], ['prospects', 'Prospects'], ['pipeline', 'Pipeline'], ['map', 'Map'], ['calendar', 'Calendar'], ['buyers', 'Buyers'], ['meetings', 'Meetings'], ['notes', 'Notes'], ['holiday', 'Holiday notes'], ['kpis', 'KPIs']]
 function dueCount() { const T = ymd(today()); return S.contacts.filter(c => c.next_follow_up && c.next_follow_up <= T).length }
@@ -257,6 +265,7 @@ function render({ soft } = {}) {
         toast(next === 'webex' ? 'Phone numbers now open Webex' : 'Phone numbers now open your phone app')
         render({ soft: true }); if (DRAWER.kind) refreshDrawer(true)
       } }, callWith() === 'webex' ? '📞 Webex' : '📞 Phone'),
+      INSTALL.prompt ? el('button', { class: 'btn small ghost', title: 'Install Cole CRM as a desktop app', onclick: installApp }, '⬇ Install app') : null,
       el('button', { class: 'btn small primary', onclick: () => openContactForm() }, '+ Contact'),
       el('button', { class: 'btn small ghost signout', onclick: () => sb.auth.signOut() }, 'Sign out')))
   const main = el('main', { class: S.tab === 'map' ? 'full' : S.tab === 'pipeline' && S.pipeMode === 'board' ? 'wide' : '' })
@@ -308,7 +317,9 @@ function todayView() {
       el('p', { class: 'muted', text: overdue.length + due.length ? `${overdue.length + due.length} call${overdue.length + due.length === 1 ? '' : 's'} to make today` : 'No calls due today' }))),
     el('div', { class: 'stats' },
       stat(due.length, 'Due today'), stat(overdue.length, 'Overdue'), stat(week.length, 'Next 7 days'), stat(active.length, 'Active deals', () => go('pipeline'))),
-    dueIds.length ? el('button', { class: 'btn primary', style: 'margin-top:14px', onclick: () => startQueue(dueIds, dueIds.find(id => !QUEUE.done.has(id)) || dueIds[0]) }, `▶ Start calling (${dueIds.length})`) : null,
+    dueIds.length ? el('div', { class: 'actions', style: 'margin-top:14px' },
+      el('button', { class: 'btn primary', onclick: () => startQueue(dueIds, dueIds.find(id => !QUEUE.done.has(id)) || dueIds[0]) }, `▶ Start calling (${dueIds.length})`),
+      el('button', { class: 'btn listen-btn', title: 'Full-screen Call Mode: listens to your side and fills in the outcome and tags', onclick: () => { const id = dueIds.find(id => !QUEUE.done.has(id)) || dueIds[0]; startQueue(dueIds, id); openListen(contactById(id)) } }, `🎙 Call Mode (${dueIds.length})`)) : null,
     overdue.length ? block('Overdue', overdue, '', dueIds) : null,
     block('Today', due, 'Nothing scheduled for today.', dueIds),
     block('Next 7 days', week, 'Nothing in the next week.', weekIds),
@@ -1034,13 +1045,17 @@ function refreshDrawer(fresh) {
 const markDirty = e => { e.target.dataset.dirty = '1' }
 
 /* ---------- Logging calls ---------- */
-async function logCall(c, { note, talked, priority, next, nextTime, nextNote, meeting, propertyId, phoneStatus }) {
+async function logCall(c, { note, talked, priority, next, nextTime, nextNote, meeting, propertyId, phoneStatus, tags, outcome, transcript }) {
   // Tag the call with whoever was on the number picked in "Calling"
   const ph = callingFor(c)
   // Already have a meeting on the books with this contact? Then this is a new time for it, not another meeting
   if (meeting && /^meeting set for /i.test(note || '') && pendingMeeting(c.id)) note = note.replace(/^meeting set for /i, 'Meeting rescheduled to ')
-  const { error: e1 } = await sb.from('conversations').insert({ contact_id: c.id, talked_on: talked, notes: note, property_id: propertyId || null,
-    spoke_with: ph?.person_name || null, phone: ph?.phone || null })
+  const row = { contact_id: c.id, talked_on: talked, notes: note, property_id: propertyId || null,
+    spoke_with: ph?.person_name || null, phone: ph?.phone || null }
+  if (tags && tags.length) row.tags = tags
+  if (outcome) row.outcome = outcome
+  if (transcript) row.transcript = transcript
+  const { error: e1 } = await sb.from('conversations').insert(row)
   if (e1) throw e1
   if (ph && phoneStatus && phoneStatus !== ph.status && !(phoneStatus === 'Voicemail' && ph.status === 'Good')) {
     await sb.from('contact_phones').update({ status: phoneStatus }).eq('id', ph.id)
@@ -1064,7 +1079,7 @@ function outcomeBar(c, notesField) {
     try {
       const note = extra() ? `${label} — ${extra()}` : label
       const ph = callingFor(c)
-      await logCall(c, { note, talked: ymd(T), priority: opts.priority || pri, next: ymd(opts.next), nextTime: opts.nextTime, nextNote: opts.nextNote, meeting: opts.meeting, propertyId: opts.propertyId, phoneStatus: opts.phoneStatus })
+      await logCall(c, { note, talked: ymd(T), priority: opts.priority || pri, next: ymd(opts.next), nextTime: opts.nextTime, nextNote: opts.nextNote, meeting: opts.meeting, propertyId: opts.propertyId, phoneStatus: opts.phoneStatus, outcome: opts.meeting ? 'Meeting set' : label === 'Left voicemail' ? 'Left voicemail' : label })
       toast(`${label} logged${isOtherPerson(c, ph) ? ' for ' + ph.person_name : ''} · next call ${fmt(ymd(opts.next), { weekday: 'short', month: 'short', day: 'numeric' })}`)
       render({ soft: true }); if (!nextInQueue(c.id)) refreshDrawer(true)
     } catch (x) { toast('Couldn’t save: ' + (x.message || x)); btn.disabled = false }
@@ -1090,6 +1105,214 @@ function outcomeBar(c, notesField) {
   return el('div', null, bar, meetBox)
 }
 
+/* ---------- Tags ---------- */
+// Chips grouped like the tag groups; clicking toggles. `set` is updated in place.
+function tagPicker(set, { onchange } = {}) {
+  const box = el('div', { class: 'tagpick' })
+  const paint = () => {
+    const custom = [...set].filter(t => !ALL_TAGS.includes(t))
+    box.replaceChildren(...TAG_GROUPS.map(([label, tags]) => el('div', { class: 'tg' }, el('span', { class: 'tgl', text: label }),
+      tags.map(t => el('button', { type: 'button', class: 'tchip' + (set.has(t) ? ' on' : ''), onclick: () => { set.has(t) ? set.delete(t) : set.add(t); paint(); onchange?.() } }, t)))),
+      el('div', { class: 'tg' }, el('span', { class: 'tgl', text: 'Other' }),
+        custom.map(t => el('button', { type: 'button', class: 'tchip on', title: 'Remove', onclick: () => { set.delete(t); paint(); onchange?.() } }, t + ' ×')),
+        el('button', { type: 'button', class: 'tchip add', onclick: () => { const t = (prompt('New tag') || '').trim(); if (t) { set.add(t); paint(); onchange?.() } } }, '+ Tag')))
+  }
+  paint(); box.repaint = paint
+  return box
+}
+
+/* ---------- Call Mode: dial, listen to Cole's side only, then review & save ---------- */
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition
+const LISTEN = { rec: null, on: false, c: null, finals: [], interim: '', started: 0, timer: null, node: null }
+function stopRec() {
+  LISTEN.on = false
+  try { LISTEN.rec?.stop() } catch { }
+  LISTEN.rec = null
+  clearInterval(LISTEN.timer); LISTEN.timer = null
+}
+function closeListen() { stopRec(); LISTEN.node?.remove(); LISTEN.node = null; document.body.classList.remove('listening') }
+function openListen(c) {
+  closeListen()
+  LISTEN.c = c; LISTEN.finals = []; LISTEN.interim = ''; LISTEN.started = 0
+  const node = el('div', { class: 'listen' })
+  LISTEN.node = node; document.body.append(node); document.body.classList.add('listening')
+  paintCall(node, c)
+}
+const elapsed = () => { if (!LISTEN.started) return '0:00'; const s = Math.floor((Date.now() - LISTEN.started) / 1000); return `${Math.floor(s / 60)}:${pad(s % 60)}` }
+function primaryProp(c) { return propsFor(c.id).find(p => p.stage !== 'Dead') }
+function mapLink(p) { const q = [p.address, p.city, 'FL'].filter(Boolean).join(', '); return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q) }
+
+function paintCall(node, c) {
+  const calling = callingFor(c), num = calling?.phone || c.phone, tel = telHref(num), p = primaryProp(c)
+  const last = convosFor(c.id).find(v => !isText(v.notes))
+  const clock = el('span', { class: 'lclock', text: 'Ready' })
+  const said = el('div', { class: 'lsaid' }, el('p', { class: 'lhint', text: 'Your words will show up here as you talk. Repeat back what matters — “so you’d consider selling next year” — and it gets picked up.' }))
+  const chips = el('div', { class: 'lchips' })
+  const status = el('div', { class: 'lstatus' }, el('i'), el('span', { text: SpeechRec ? 'Mic off' : 'Listening needs Chrome or Edge' }))
+  const startBtn = el('button', { class: 'lbtn', disabled: !SpeechRec }, 'Start listening')
+  const reviewBtn = el('button', { class: 'lbtn solid' }, 'Hang up & review')
+
+  const refresh = () => {
+    const segs = [...LISTEN.finals, LISTEN.interim].filter(Boolean)
+    if (segs.length) said.replaceChildren(...LISTEN.finals.map(t => el('p', { text: '“' + t + '”' })), LISTEN.interim ? el('p', { class: 'interim', text: LISTEN.interim }) : '')
+    said.scrollTop = said.scrollHeight
+    const r = parseCall(segs, { priority: c.priority || 'C' })
+    const nextLbl = r.next ? (r.outcome === 'Meeting set' ? 'Meeting ' : 'Next call ') + fmt(ymd(r.next), { weekday: 'short', month: 'short', day: 'numeric' }) + (r.nextTime ? ' ' + fmtTime(r.nextTime) : '') : null
+    chips.replaceChildren(...(segs.length ? [r.outcome, ...r.tags, nextLbl].filter(Boolean) : []).map(t => el('span', { text: t })))
+  }
+  const begin = () => {
+    if (!SpeechRec) return
+    if (LISTEN.on) { stopRec(); status.className = 'lstatus'; status.lastChild.textContent = 'Paused'; startBtn.textContent = 'Resume listening'; return }
+    const rec = new SpeechRec()
+    rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true
+    rec.onresult = e => {
+      let interim = ''
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const t = e.results[i][0].transcript.trim()
+        if (e.results[i].isFinal) { if (t) LISTEN.finals.push(t) } else interim += ' ' + t
+      }
+      LISTEN.interim = interim.trim(); refresh()
+    }
+    rec.onerror = e => {
+      if (e.error === 'no-speech' || e.error === 'aborted') return
+      LISTEN.on = false
+      status.className = 'lstatus err'
+      status.lastChild.textContent = e.error === 'not-allowed' ? 'Mic blocked — allow the microphone for this site' : 'Mic stopped (' + e.error + ')'
+      startBtn.textContent = 'Try again'
+    }
+    // Chrome ends recognition after a pause; keep it going until Cole hangs up
+    rec.onend = () => { if (LISTEN.on && LISTEN.rec === rec) { try { rec.start() } catch { } } }
+    LISTEN.rec = rec; LISTEN.on = true
+    try { rec.start() } catch { }
+    if (!LISTEN.started) LISTEN.started = Date.now()
+    clearInterval(LISTEN.timer); LISTEN.timer = setInterval(() => { clock.textContent = 'On call · ' + elapsed() }, 1000)
+    clock.textContent = 'On call · ' + elapsed()
+    status.className = 'lstatus on'; status.lastChild.textContent = 'Listening · your mic only'
+    startBtn.textContent = 'Pause'
+  }
+  startBtn.onclick = begin
+  reviewBtn.onclick = () => {
+    if (LISTEN.interim) { LISTEN.finals.push(LISTEN.interim); LISTEN.interim = '' }
+    stopRec(); paintReview(node, c)
+  }
+
+  node.replaceChildren(el('div', { class: 'lwrap dark' },
+    el('header', { class: 'lhead' },
+      el('div', { class: 'lbrand', text: 'Call Mode' }), status,
+      el('span', { class: 'lsub', text: 'Use a headset so only your voice is picked up' }),
+      el('button', { class: 'lx', onclick: () => { if (!LISTEN.finals.length || confirm('Close without saving this call?')) closeListen() } }, 'Close')),
+    el('div', { class: 'lbody' },
+      el('section', { class: 'lleft' },
+        clock,
+        el('h1', { text: c.name }),
+        p ? el('a', { class: 'laddr', href: mapLink(p), target: '_blank', rel: 'noopener', text: [p.address, p.city].filter(Boolean).join(', ') }) : null,
+        el('div', { class: 'lfacts' },
+          el('span', { text: `${c.priority || 'C'} · ${c.contact_type || 'Seller'}` }),
+          last ? el('span', { text: 'Last: ' + fmt(last.talked_on) + ' — ' + String(last.notes || '').slice(0, 90) }) : el('span', { text: 'First conversation' })),
+        el('div', { class: 'ltip', text: 'Say “a strategic analysis of the building,” not BOV or proposal.' }),
+        tel ? el('a', { class: 'lcall', href: tel, onclick: () => { if (!LISTEN.on) begin() } }, el('span', { text: 'Call' }), el('b', { text: num })) : el('div', { class: 'muted', text: 'No phone number on this contact' }),
+        el('div', { class: 'lactions' }, startBtn, reviewBtn)),
+      el('section', { class: 'lright' },
+        el('div', { class: 'llabel', text: 'What you said' }), said,
+        el('div', { class: 'llabel', text: 'Picked up so far' }), chips))))
+  refresh()
+}
+
+function outcomeNote(outcome, body, when) {
+  if (outcome === 'Meeting set') return 'Meeting set for ' + when + (body ? ' — ' + body : '')
+  if (outcome === 'Left voicemail') return 'Left voicemail'
+  if (outcome === 'No answer') return 'No answer'
+  if (outcome === 'Wrong number') return 'Wrong number'
+  return outcome + (body ? ' — ' + body : '')
+}
+
+function paintReview(node, c) {
+  const T = today()
+  const r = parseCall(LISTEN.finals, { priority: c.priority || 'C' })
+  const st = { outcome: r.outcome, tags: new Set(r.tags), noteEdited: false }
+  const transcript = LISTEN.finals.join('\n')
+
+  const pri = el('select', null, ['A', 'B', 'C'].map(p => el('option', { value: p, text: `${p} — ${CADENCE[p].label}`, selected: (c.priority || 'C') === p })))
+  const nextDate = el('input', { type: 'date', value: r.next ? ymd(r.next) : (c.next_follow_up || '') })
+  const nextTime = el('input', { type: 'time', value: r.nextTime || '' })
+  const mWhere = el('input', { placeholder: 'Where (Teams, coffee, at the property…)' })
+  const mAbout = propertyPicker(c.id)
+  const note = el('textarea', { rows: 4, oninput: () => { st.noteEdited = true } })
+  const keep = el('input', { type: 'checkbox', checked: true })
+  const err = el('div', { class: 'err' })
+  const meetRow = el('div', { class: 'lmeet' })
+
+  const when = () => {
+    const t = nextTime.value ? ' at ' + fmtTime(nextTime.value) : ''
+    return `${fmt(nextDate.value, { weekday: 'short', month: 'short', day: 'numeric' })}${t}${mWhere.value.trim() ? ' — ' + mWhere.value.trim() : ''}`
+  }
+  const writeNote = () => { if (!st.noteEdited) note.value = outcomeNote(st.outcome, r.body, when()) }
+  const defaultsFor = o => {
+    const d = o === 'No answer' ? addBiz(T, 1) : o === 'Left voicemail' ? addBiz(T, 2) : o === 'Not interested' ? addCadence(T, 'C') : o === 'Meeting set' ? (r.outcome === 'Meeting set' && r.next ? r.next : addBiz(T, 2)) : (r.next && r.outcome === o ? r.next : addCadence(T, pri.value))
+    if (o !== 'Wrong number') nextDate.value = ymd(d)
+    if (o === 'Not interested') pri.value = 'C'
+    if (o !== 'Meeting set') nextTime.value = r.outcome === o ? (r.nextTime || '') : ''
+  }
+  const outBtns = el('div', { class: 'lout' })
+  const paintOut = () => {
+    outBtns.replaceChildren(...OUTCOMES.map(o => el('button', { type: 'button', class: 'tchip big' + (st.outcome === o ? ' on' : ''), onclick: () => { st.outcome = o; defaultsFor(o); paintOut(); writeNote() } }, o)))
+    meetRow.classList.toggle('hidden', st.outcome !== 'Meeting set')
+    tagWrap.classList.toggle('hidden', ['No answer', 'Left voicemail', 'Wrong number'].includes(st.outcome))
+  }
+  const tagWrap = el('div', { class: 'f' }, 'Tags', tagPicker(st.tags))
+  ;[nextDate, nextTime, mWhere].forEach(i => i.addEventListener('input', writeNote))
+  meetRow.append(el('div', { class: 'row2' }, el('label', { class: 'f' }, 'Where', mWhere), propsFor(c.id).length ? el('label', { class: 'f' }, 'Meeting is about', mAbout) : el('span')))
+  paintOut(); writeNote()
+
+  const queueNext = inQueue(c.id) ? (() => { const i = QUEUE.ids.indexOf(c.id); return [...QUEUE.ids.slice(i + 1), ...QUEUE.ids.slice(0, i)].filter(id => !QUEUE.done.has(id)).map(contactById).find(Boolean) })() : null
+  const save = el('button', { class: 'lbtn solid wide' }, queueNext ? `Save & next call — ${queueNext.name}` : 'Save call')
+  save.onclick = async () => {
+    const o = st.outcome
+    if (o === 'Meeting set' && !nextDate.value) { err.textContent = 'Pick the meeting date.'; return }
+    save.disabled = true; err.textContent = ''
+    const tags = ['No answer', 'Left voicemail', 'Wrong number'].includes(o) ? [] : [...st.tags]
+    const nextNote = o === 'Meeting set' ? 'MEETING ' + when()
+      : o === 'Left voicemail' ? 'Follow up on voicemail from ' + fmt(ymd(T))
+      : o === 'No answer' ? 'Try again — no answer ' + fmt(ymd(T))
+      : o === 'Not interested' ? 'Quarterly check-in — see if anything has changed'
+      : o === 'Wrong number' ? (c.next_note || 'Find a good number')
+      : tags.includes('Wants analysis') ? 'Send the strategic analysis, then follow up' : 'Follow up'
+    try {
+      await logCall(c, {
+        note: note.value.trim() || outcomeNote(o, '', when()), talked: ymd(T), priority: pri.value,
+        next: o === 'Wrong number' ? c.next_follow_up : nextDate.value, nextTime: nextTime.value || null, nextNote,
+        meeting: o === 'Meeting set', propertyId: o === 'Meeting set' ? (mAbout.value || null) : null,
+        phoneStatus: o === 'Left voicemail' ? 'Voicemail' : o === 'Wrong number' ? 'Wrong number' : o === 'No answer' ? null : 'Good',
+        tags, outcome: o, transcript: keep.checked && transcript ? transcript : null })
+      toast(`${o} saved for ${c.name}` + (o !== 'Wrong number' && nextDate.value ? ' · next ' + fmt(nextDate.value, { weekday: 'short', month: 'short', day: 'numeric' }) : ''))
+      render({ soft: true })
+      if (queueNext) { QUEUE.done.add(c.id); DRAWER.id = queueNext.id; refreshDrawer(true); openListen(queueNext) }
+      else { closeListen(); if (DRAWER.kind === 'contact') refreshDrawer(true) }
+    } catch (x) { err.textContent = 'Couldn’t save: ' + (x.message || x); save.disabled = false }
+  }
+
+  node.replaceChildren(el('div', { class: 'lwrap light' },
+    el('header', { class: 'lhead' },
+      el('div', { class: 'lbrand', text: 'Call Mode' }),
+      el('span', { class: 'lsub', text: `Call ended${LISTEN.started ? ' · ' + elapsed() : ''} · check it, change anything, save` }),
+      el('button', { class: 'lx', onclick: () => paintCall(node, c) }, '← Back to call'),
+      el('button', { class: 'lx', onclick: () => { if (confirm('Close without saving this call?')) closeListen() } }, 'Close')),
+    el('div', { class: 'lbody' },
+      el('section', { class: 'lleft review' },
+        el('h1', { text: c.name }),
+        el('div', { class: 'f' }, 'Outcome', outBtns),
+        meetRow,
+        tagWrap,
+        el('label', { class: 'f' }, 'Note', note),
+        el('div', { class: 'row3' }, el('label', { class: 'f' }, 'Priority', pri), el('label', { class: 'f' }, 'Next date', nextDate), el('label', { class: 'f' }, 'Time (blank = call block)', nextTime)),
+        err,
+        el('div', { class: 'lactions' }, save)),
+      el('section', { class: 'lright' },
+        el('div', { class: 'llabel', text: 'What you said' }),
+        LISTEN.finals.length ? el('div', { class: 'lsaid' }, LISTEN.finals.map(t => el('p', { text: '“' + t + '”' }))) : el('p', { class: 'lhint', text: 'Nothing was picked up — pick the outcome yourself.' }),
+        el('label', { class: 'lkeep' }, keep, ' Keep what I said with this conversation (text only, no audio)')))))
+}
+
 // Which building a meeting is about (shown when the contact has any properties)
 function propertyPicker(cid, selected) {
   const props = propsFor(cid).filter(p => p.stage !== 'Dead')
@@ -1112,12 +1335,14 @@ function contactDetail(c) {
   const nextStep = el('input', { type: 'text', placeholder: 'What to do on that call', oninput: markDirty })
   const nextTime = el('input', { type: 'time', oninput: markDirty })
   const logErr = el('div', { class: 'err' })
+  const manualTags = new Set()
+  const tagBox = tagPicker(manualTags)
   const save = el('button', { class: 'btn primary' }, 'Save conversation')
   save.onclick = async () => {
     if (!notes.value.trim()) { logErr.textContent = 'Add a note about the conversation.'; return }
     save.disabled = true; logErr.textContent = ''
     try {
-      await logCall(c, { note: notes.value.trim(), talked: talked.value, priority: pri.value, next: nextDate.value, nextTime: nextTime.value, nextNote: nextStep.value.trim(), phoneStatus: 'Good' })
+      await logCall(c, { note: notes.value.trim(), talked: talked.value, priority: pri.value, next: nextDate.value, nextTime: nextTime.value, nextNote: nextStep.value.trim(), phoneStatus: 'Good', tags: [...manualTags], outcome: 'Spoke' })
       toast('Conversation saved'); render({ soft: true }); if (!nextInQueue(c.id)) refreshDrawer(true)
     } catch (x) { logErr.textContent = 'Couldn’t save: ' + (x.message || x); save.disabled = false }
   }
@@ -1127,7 +1352,8 @@ function contactDetail(c) {
     el('div', { class: 'actions', style: 'margin-top:8px' },
       c.contact_type ? el('span', { class: 'tag ' + c.contact_type, text: c.contact_type }) : null,
       el('span', { class: 'muted', style: 'font-size:13px', text: (CADENCE[c.priority] || CADENCE.C).label + ' follow-up' }),
-      tel ? el('a', { class: 'btn small primary', href: tel, style: 'margin-left:auto' }, 'Call ' + (isOtherPerson(c, calling) ? calling.person_name.split(' ')[0] + ' · ' : '') + callNum) : null,
+      tel ? el('button', { class: 'btn small listen-btn', style: 'margin-left:auto', title: 'Opens Call Mode: dials and listens to your side, then fills in the outcome and tags', onclick: () => openListen(c) }, '🎙 Call & listen') : null,
+      tel ? el('a', { class: 'btn small primary', href: tel }, 'Call ' + (isOtherPerson(c, calling) ? calling.person_name.split(' ')[0] + ' · ' : '') + callNum) : null,
       smsHref(callNum) ? el('a', { class: 'btn small', href: smsHref(callNum) }, 'Text') : null),
     el('div', { class: 'nextcall' }, el('span', { class: 'muted', text: 'Next call' }), el('b', { text: fmt(c.next_follow_up, LONG) + (c.next_follow_up ? ' · ' + (c.next_time ? fmtTime(c.next_time) : 'first call block') : '') }), c.next_note ? el('div', { text: c.next_note }) : null),
     phonesSection(c),
@@ -1153,6 +1379,7 @@ function contactDetail(c) {
       const convBox = el('div', { class: 'stack' + (S.logMode === 'note' ? ' hidden' : '') },
         el('label', { class: 'f' }, 'Date you talked', talked),
         el('label', { class: 'f' }, 'Notes', notes),
+        el('div', { class: 'f' }, 'Tags — how it went', tagBox),
         el('div', { class: 'row2' }, el('label', { class: 'f' }, 'Priority', pri), el('label', { class: 'f' }, 'Next call', nextDate)),
         el('div', { class: 'row2' }, el('label', { class: 'f' }, 'Next step', nextStep), el('label', { class: 'f' }, 'Time (blank = first call block)', nextTime)),
         logErr, el('div', { class: 'actions' }, save))
@@ -1166,7 +1393,9 @@ function contactDetail(c) {
     textSection(c, texts),
     el('h4', { text: `Conversation history (${hist.length})` }),
     hist.length ? el('ul', { class: 'timeline' }, hist.map(v => el('li', { class: isNote(v.notes) ? 'note' : null }, el('div', { class: 'date' }, fmt(v.talked_on, LONG), isNote(v.notes) ? el('span', { class: 'notetag', text: 'Note' }) : null, v.property_id && propLabel(v.property_id) ? el('span', { class: 'notetag', text: '🏢 ' + propLabel(v.property_id) }) : null,
-        v.spoke_with && v.spoke_with.trim().toLowerCase() !== String(c.name).trim().toLowerCase() ? el('span', { class: 'notetag who', title: v.phone || '', text: '📞 ' + v.spoke_with }) : null), el('div', { class: 'txt', text: isNote(v.notes) ? noteBody(v.notes) : v.notes }))))
+        v.spoke_with && v.spoke_with.trim().toLowerCase() !== String(c.name).trim().toLowerCase() ? el('span', { class: 'notetag who', title: v.phone || '', text: '📞 ' + v.spoke_with }) : null), el('div', { class: 'txt', text: isNote(v.notes) ? noteBody(v.notes) : v.notes }),
+        v.tags && v.tags.length ? el('div', { class: 'convtags' }, v.tags.map(t => el('span', { class: 'ctag', text: t }))) : null,
+        v.transcript ? el('details', { class: 'transcript' }, el('summary', { text: 'What you said' }), el('div', { text: v.transcript })) : null)))
       : el('p', { class: 'muted', text: 'No conversations logged yet.' }),
     el('div', { class: 'actions', style: 'margin-top:20px' }, el('button', { class: 'btn', onclick: () => openContactForm(c) }, 'Edit contact'),
       el('button', { class: 'btn danger', style: 'margin-left:auto', onclick: e => deleteContact(c, e.currentTarget) }, 'Delete contact')))
@@ -3185,3 +3414,6 @@ function openHolidayPicker() {
 }
 
 boot()
+
+// Dev-only hook for testing Call Mode without signing in (removed from production builds)
+if (import.meta.env.DEV) window.__cm = { openListen, paintReview, LISTEN, S }
