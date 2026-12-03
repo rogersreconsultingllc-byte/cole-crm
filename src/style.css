@@ -852,3 +852,94 @@ main.enter .item:nth-child(4) { animation-delay: .22s; } main.enter .item:nth-ch
   main.enter *, .drawer, .scrim { animation: none !important; }
   .amb-layer { transition: none; transform: none !important; }
 }
+
+/* =====================================================================
+   NIGHT BEACH — moonlit sky, sea with a moon path, waves washing on sand.
+   ===================================================================== */
+body { background: #050d1f; }
+.beach { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.beach > * { position: absolute; left: 0; right: 0; }
+.beach .sky { top: 0; height: 62%; background: linear-gradient(180deg, #040b1c 0%, #08183a 35%, #0f2d58 70%, #1f4f7e 100%);
+  transform: translate3d(calc(var(--px, 0) * -8px), calc(var(--py, 0) * -6px), 0) scale(1.03); }
+.beach .horizon-glow { top: 44%; height: 16%; background: radial-gradient(60% 100% at 24% 100%, rgba(233,170,120,.28), transparent 70%), radial-gradient(40% 90% at 72% 100%, rgba(190,215,255,.16), transparent 70%); }
+.stars { top: 0; height: 60%; transform: translate3d(calc(var(--px, 0) * -14px), calc(var(--py, 0) * -10px), 0); }
+.stars i { position: absolute; border-radius: 50%; background: #fff; box-shadow: 0 0 6px rgba(255,255,255,.8); animation: twinkle ease-in-out infinite alternate; }
+@keyframes twinkle { from { opacity: .15; transform: scale(.7); } to { opacity: 1; transform: scale(1.15); } }
+.beach .moon { left: 72%; right: auto; top: 13%; width: 84px; height: 84px; border-radius: 50%;
+  background: radial-gradient(circle at 38% 36%, #fffdf4 0%, #f3ead2 45%, #d9ccae 100%);
+  box-shadow: 0 0 40px 12px rgba(255,246,220,.35), 0 0 160px 60px rgba(160,200,255,.18);
+  transform: translate3d(calc(var(--px, 0) * -18px), calc(var(--py, 0) * -12px), 0); }
+.beach .moon::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 62% 58%, rgba(170,150,120,.25) 0 12%, transparent 13%), radial-gradient(circle at 40% 66%, rgba(170,150,120,.18) 0 8%, transparent 9%), radial-gradient(circle at 58% 34%, rgba(170,150,120,.16) 0 7%, transparent 8%); }
+.beach .sea { top: 60%; bottom: 0; background: linear-gradient(180deg, #1a4a78 0%, #0f3460 14%, #0a284c 45%, #0b2d4f 100%);
+  transform: translate3d(calc(var(--px, 0) * -4px), 0, 0); }
+.beach .sea::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: linear-gradient(90deg, transparent, rgba(220,235,255,.45) 20%, rgba(220,235,255,.25) 60%, transparent); }
+.glint { position: absolute; left: calc(72% + 42px); top: 0; height: 52%; width: 0; }
+.glint i { position: absolute; height: 2px; border-radius: 2px; background: linear-gradient(90deg, transparent, rgba(255,248,225,.85), transparent); animation: glint ease-in-out infinite alternate; }
+@keyframes glint { from { opacity: .15; transform: scaleX(.55); } to { opacity: .95; transform: scaleX(1.1); } }
+.swells { position: absolute; inset: 0; }
+.swell { position: absolute; left: 0; width: 200%; height: 18px; animation: swell linear infinite; }
+.swell.sw0 { top: 8%; animation-duration: 60s; opacity: .6; } .swell.sw1 { top: 20%; animation-duration: 48s; animation-direction: reverse; }
+.swell.sw2 { top: 34%; animation-duration: 38s; } .swell.sw3 { top: 50%; animation-duration: 30s; animation-direction: reverse; height: 22px; }
+.swell.sw4 { top: 64%; animation-duration: 24s; height: 26px; }
+@keyframes swell { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.beach .shore { bottom: 0; height: 22%; transform: translate3d(calc(var(--px, 0) * 6px), 0, 0); }
+.beach .sand { position: absolute; inset: 0; width: 100%; height: 100%; }
+.washes { position: absolute; left: -2%; right: -2%; top: -4%; height: 70%; }
+.wash { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; animation: wash 9s cubic-bezier(.45,0,.35,1) infinite; transform-origin: top; }
+.wash.w2 { animation-delay: -4.5s; }
+@keyframes wash { 0% { transform: translateY(-38%) scaleY(.4); opacity: 0; } 25% { opacity: .9; } 55% { transform: translateY(8%) scaleY(1); opacity: .65; } 80% { transform: translateY(-6%) scaleY(.85); opacity: .25; } 100% { transform: translateY(-30%) scaleY(.5); opacity: 0; } }
+.beach .amb-spot { inset: 0; background: radial-gradient(380px 380px at var(--mx, 50%) var(--my, 30%), rgba(255,240,210,.06), transparent 70%); }
+
+/* Glass reads well over the scene */
+.card, .kpi, .pcard, .oc, .meetbox, .nextcall, .box, .pphone, .person, .cphone, .coowners, .grid, .lux, .stat.card { background: rgba(8,22,46,.58); }
+.item:hover { background: linear-gradient(90deg, rgba(255,230,190,.08), rgba(255,230,190,0)); }
+
+/* =====================================================================
+   SIDEBAR LAYOUT (default). body.layout-classic keeps the original top tabs.
+   ===================================================================== */
+.layout-side .shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }
+.side { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 4px; padding: 26px 16px 18px;
+  background: rgba(5,14,32,.55); backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass); border-right: 1px solid var(--line); z-index: 5; }
+.side .logo { text-align: left; padding: 0 12px; font-size: 26px; }
+.side-sub { padding: 0 12px 20px; font-size: 10.5px; letter-spacing: .22em; text-transform: uppercase; color: var(--muted); }
+.side-nav { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; flex: 1; scrollbar-width: none; }
+.side-nav button { display: flex; align-items: center; gap: 12px; background: none; border: 1px solid transparent; color: var(--muted); padding: 10px 12px; border-radius: 14px; cursor: pointer;
+  font-size: 14px; text-align: left; transition: background .2s, color .2s, transform .2s, border-color .2s; }
+.side-nav button:hover { color: var(--ink); background: rgba(255,255,255,.05); transform: translateX(3px); }
+.side-nav button.on { color: #fff; border-color: rgba(255,225,180,.25); background: linear-gradient(90deg, rgba(217,179,108,.22), rgba(217,179,108,.04)); box-shadow: inset 3px 0 0 var(--accent); }
+.side-nav .ico { width: 19px; height: 19px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.side-nav button.on .ico { stroke: var(--gold-ink); }
+.side-nav span { flex: 1; }
+.side-nav .count { font-size: 11px; font-weight: 600; color: #1b1305; background: var(--btn-bg); border-radius: 999px; padding: 1px 8px; }
+.side-foot { display: flex; flex-direction: column; gap: 8px; padding: 14px 6px 0; border-top: 1px solid var(--line); }
+.side-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+.side-foot .btn.small { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; padding: 6px 12px; }
+.layout-side .content { min-width: 0; }
+.layout-side .top.topline { position: sticky; top: 0; display: flex; align-items: center; gap: 24px; padding: 16px clamp(18px, 3vw, 40px); background: rgba(5,14,32,.45); }
+.greet { display: flex; flex-direction: column; white-space: nowrap; }
+.greet span { font-family: var(--serif); font-size: 22px; color: var(--ink); }
+.greet small { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+.layout-side .top .btn.small { border-radius: 999px; }
+.layout-side main { max-width: 1320px; padding: 30px clamp(18px, 3vw, 40px) 90px; margin: 0; }
+.layout-side main.full { padding: 0; max-width: none; }
+.eyebrow { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--gold-ink); margin-bottom: 6px; }
+
+/* Today, two columns */
+.today2 { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; align-items: start; }
+.today-main .head { margin-bottom: 8px; }
+.today-side { position: sticky; top: calc(var(--top-h, 80px) + 18px); }
+.stats.stats-col { grid-template-columns: 1fr 1fr; margin: 0; }
+.stats-col .stat.card { padding: 18px; border-radius: 22px; }
+.stats-col .stat b { font-size: 40px; }
+.today-side .item .when { display: none; }
+@media (max-width: 1100px) { .today2 { grid-template-columns: 1fr; } .today-side { position: static; } }
+@media (max-width: 860px) {
+  .layout-side .shell { grid-template-columns: 1fr; }
+  .side { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; padding: 12px; }
+  .side-sub, .side-foot { display: none; }
+  .side-nav { flex-direction: row; flex-basis: 100%; overflow-x: auto; }
+  .side-nav span { display: none; }
+  .layout-side .top.topline { flex-wrap: wrap; } .greet { display: none; }
+}
+.layout-side .beach .moon { left: 57%; top: 11%; width: 64px; height: 64px; }
+.layout-side .glint { left: calc(57% + 32px); }

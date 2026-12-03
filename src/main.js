@@ -243,37 +243,38 @@ function deniedView() {
 const REDUCED = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 function mountAmbient() {
   if (document.querySelector('.ambient')) return
-  const rnd = (a, b) => a + Math.random() * (b - a)
-  const glows = ['rgba(86,170,255,.20)', 'rgba(217,179,108,.16)', 'rgba(126,110,255,.15)', 'rgba(64,210,220,.13)']
-  const far = el('div', { class: 'amb-layer far' }), near = el('div', { class: 'amb-layer near' }), rise = el('div', { class: 'amb-rise' })
-  for (let i = 0; i < 9; i++) {
-    const size = rnd(180, 520)
-    far.append(el('i', { class: 'orb', style: `width:${size}px;height:${size}px;left:${rnd(-10, 90)}%;top:${rnd(-10, 85)}%;--c:${glows[i % glows.length]};animation-duration:${rnd(22, 46)}s;animation-delay:-${rnd(0, 30)}s` }))
-  }
-  for (let i = 0; i < 12; i++) {
-    const size = rnd(22, 90)
-    near.append(el('i', { class: 'bub', style: `width:${size}px;height:${size}px;left:${rnd(0, 96)}%;top:${rnd(0, 92)}%;animation-duration:${rnd(14, 30)}s;animation-delay:-${rnd(0, 20)}s` }))
-  }
-  for (let i = 0; i < 26; i++) {
-    const size = rnd(3, 9)
-    rise.append(el('i', { style: `width:${size}px;height:${size}px;left:${rnd(0, 100)}%;animation-duration:${rnd(16, 38)}s;animation-delay:-${rnd(0, 38)}s;--sway:${rnd(-40, 40)}px` }))
-  }
-  document.body.prepend(el('div', { class: 'ambient', 'aria-hidden': 'true' }, far, near, rise, el('div', { class: 'amb-spot' })))
+  const rnd = (x, y) => x + Math.random() * (y - x)
+  const svg = (cls, vb, inner) => { const n = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); n.setAttribute('class', cls); n.setAttribute('viewBox', vb); n.setAttribute('preserveAspectRatio', 'none'); n.innerHTML = inner; return n }
+  // A wave line repeated twice so it can slide forever
+  const waveD = (w, amp, y, n) => { let d = `M0 ${y}`; const step = w / n; for (let i = 0; i < n; i++) d += ` q ${step / 4} ${-amp} ${step / 2} 0 t ${step / 2} 0`; return d }
+  const stars = el('div', { class: 'stars' })
+  for (let i = 0; i < 90; i++) { const sz = rnd(1, 2.6); stars.append(el('i', { style: `left:${rnd(0, 100)}%;top:${rnd(0, 42)}%;width:${sz}px;height:${sz}px;animation-duration:${rnd(2.5, 7)}s;animation-delay:-${rnd(0, 7)}s;opacity:${rnd(.3, .9).toFixed(2)}` })) }
+  const glint = el('div', { class: 'glint' })
+  for (let i = 0; i < 26; i++) { const y = i / 26, w = 14 + y * 120 * rnd(.6, 1.2); glint.append(el('i', { style: `top:${(y * 100).toFixed(1)}%;width:${w.toFixed(0)}px;margin-left:${(-w / 2 + rnd(-18, 18) * y).toFixed(0)}px;animation-delay:-${rnd(0, 3).toFixed(2)}s;animation-duration:${rnd(1.8, 3.6).toFixed(2)}s` })) }
+  const swells = el('div', { class: 'swells' }, [0, 1, 2, 3, 4].map(i => svg('swell sw' + i, '0 0 1200 20', `<path d="${waveD(1200, 3 + i * 1.6, 10, 8 + i)}" fill="none" stroke="rgba(170,210,255,${(.10 + i * .04).toFixed(2)})" stroke-width="${1 + i * .4}"/>`)))
+  const sand = svg('sand', '0 0 1200 200', `<defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b5040"/><stop offset=".25" stop-color="#3f372b"/><stop offset="1" stop-color="#1f1b15"/></linearGradient></defs>
+    <path d="M0 40 C 200 10, 380 60, 600 34 S 980 12, 1200 38 V200 H0 Z" fill="url(#sg)"/><path d="M0 40 C 200 10, 380 60, 600 34 S 980 12, 1200 38" fill="none" stroke="rgba(255,240,215,.10)" stroke-width="2"/>`)
+  const wash = (cls) => svg('wash ' + cls, '0 0 1200 120', `<defs><linearGradient id="wg${cls}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgba(235,245,255,.75)"/><stop offset=".18" stop-color="rgba(150,200,235,.35)"/><stop offset="1" stop-color="rgba(40,110,160,0)"/></linearGradient></defs>
+    <path d="M0 30 C 120 8, 220 40, 340 22 S 560 4, 700 26 S 960 44, 1080 20 S 1180 18, 1200 24 V120 H0 Z" fill="url(#wg${cls})"/>`)
+  document.body.prepend(el('div', { class: 'ambient beach', 'aria-hidden': 'true' },
+    el('div', { class: 'sky' }), stars, el('div', { class: 'moon' }), el('div', { class: 'horizon-glow' }),
+    el('div', { class: 'sea' }, glint, swells),
+    el('div', { class: 'shore' }, sand, el('div', { class: 'washes' }, wash('w1'), wash('w2'))),
+    el('div', { class: 'amb-spot' })))
   if (REDUCED) return
   let raf = 0
   window.addEventListener('pointermove', e => {
     if (raf) return
     raf = requestAnimationFrame(() => {
       raf = 0
-      const x = e.clientX / innerWidth - .5, y = e.clientY / innerHeight - .5
       const r = document.documentElement.style
-      r.setProperty('--px', x.toFixed(3)); r.setProperty('--py', y.toFixed(3))
+      r.setProperty('--px', (e.clientX / innerWidth - .5).toFixed(3)); r.setProperty('--py', (e.clientY / innerHeight - .5).toFixed(3))
       r.setProperty('--mx', e.clientX + 'px'); r.setProperty('--my', e.clientY + 'px')
     })
   }, { passive: true })
   // Ripple on buttons, chips and tabs
   document.addEventListener('pointerdown', e => {
-    const b = e.target.closest?.('.btn, .chip, .tabs button, .oc, .tchip, .lx-pill, .item')
+    const b = e.target.closest?.('.btn, .chip, .tabs button, .side-nav button, .oc, .tchip, .lx-pill, .item')
     if (!b || b.disabled) return
     const r = b.getBoundingClientRect(), d = Math.max(r.width, r.height) * 1.6
     const ink = el('span', { class: 'ripple', style: `width:${d}px;height:${d}px;left:${e.clientX - r.left - d / 2}px;top:${e.clientY - r.top - d / 2}px` })
@@ -307,44 +308,91 @@ async function installApp() { const p = INSTALL.prompt; if (!p) return; p.prompt
 const TABS = [['today', 'Today'], ['contacts', 'Contacts'], ['prospects', 'Prospects'], ['pipeline', 'Pipeline'], ['map', 'Map'], ['calendar', 'Calendar'], ['buyers', 'Buyers'], ['meetings', 'Meetings'], ['notes', 'Notes'], ['holiday', 'Holiday notes'], ['kpis', 'KPIs']]
 function dueCount() { const T = ymd(today()); return S.contacts.filter(c => c.next_follow_up && c.next_follow_up <= T).length }
 
+// Layout: 'side' (sidebar, default) or 'classic' (original top tabs) — switchable in the app
+const layout = () => { try { return localStorage.getItem('layout') || 'side' } catch { return 'side' } }
+function setLayout(v) { try { localStorage.setItem('layout', v) } catch { } ; toast(v === 'side' ? 'Sidebar layout' : 'Classic layout (top tabs)'); render() }
+const ICONS = {
+  today: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  contacts: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14.8c1.7.8 2.7 2.6 3 5.2"/>',
+  prospects: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/>',
+  pipeline: '<rect x="3" y="4" width="4.5" height="16" rx="1.5"/><rect x="9.75" y="4" width="4.5" height="11" rx="1.5"/><rect x="16.5" y="4" width="4.5" height="6.5" rx="1.5"/>',
+  map: '<path d="M12 21s-6.5-6.1-6.5-11a6.5 6.5 0 0 1 13 0c0 4.9-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
+  calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/>',
+  buyers: '<rect x="3" y="7.5" width="18" height="12.5" rx="2"/><path d="M9 7.5V5.5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 5.5v2M3 12.5h18"/>',
+  meetings: '<path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V9z"/><path d="M16 10.5h1.5a2.5 2.5 0 0 1 0 5H16M7 3.5c0 1 .8 1.3.8 2.3S7 7 7 7M11 3.5c0 1 .8 1.3.8 2.3S11 7 11 7"/>',
+  notes: '<path d="M6 3.5h9l4 4v13H6z"/><path d="M15 3.5v4h4M9 12h7M9 15.5h7"/>',
+  holiday: '<rect x="3.5" y="9" width="17" height="11.5" rx="1.5"/><path d="M12 9v11.5M3.5 13h17M12 9c-1.5-3.5-5.5-4-5.5-1.5S10 9 12 9zm0 0c1.5-3.5 5.5-4 5.5-1.5S14 9 12 9z"/>',
+  kpis: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+}
+const ico = k => { const n = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); n.setAttribute('viewBox', '0 0 24 24'); n.setAttribute('class', 'ico'); n.setAttribute('aria-hidden', 'true'); n.innerHTML = ICONS[k] || ''; return n }
+
 function render({ soft } = {}) {
   const app = document.getElementById('app')
   const due = dueCount()
+  const L = layout()
+  document.body.classList.toggle('layout-side', L === 'side')
+  document.body.classList.toggle('layout-classic', L !== 'side')
   const gsearch = el('label', { class: 'gsearch' },
     el('span', { class: 'gs-icon', 'aria-hidden': 'true', text: '⌕' }),
     el('input', { type: 'search', placeholder: 'Search clients, buildings, notes, phone…', 'aria-label': 'Search', value: S.q, 'data-keep': 'gq',
       oninput: e => { S.q = e.target.value; if (S.tab !== 'contacts') { S.tab = 'contacts'; localStorage.setItem('tab', 'contacts') } render({ soft: true }) } }),
     el('kbd', { text: 'Ctrl K' }))
-  const top = el('header', { class: 'top' },
+  const callBtn = () => el('button', { class: 'btn small ghost callwith', title: 'Choose what phone links open', onclick: () => {
+    const next = callWith() === 'webex' ? 'phone' : 'webex'
+    try { localStorage.setItem('callWith', next) } catch { }
+    toast(next === 'webex' ? 'Phone numbers now open Webex' : 'Phone numbers now open your phone app')
+    render({ soft: true }); if (DRAWER.kind) refreshDrawer(true)
+  } }, callWith() === 'webex' ? 'Webex' : 'Phone')
+  const installBtn = () => INSTALL.prompt ? el('button', { class: 'btn small ghost', title: 'Install Cole CRM as a desktop app', onclick: installApp }, 'Install app') : null
+  let top
+  if (L === 'side') {
+    const T = ymd(today())
+    const hr = new Date().getHours(), greet = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening'
+    top = el('header', { class: 'top topline' },
+      el('div', { class: 'greet' }, el('span', { text: greet + ', Cole' }), el('small', { text: new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) })),
+      gsearch,
+      el('div', { class: 'right' }, el('div', { class: 'live' }, el('i'), el('span', { text: 'Live' })), installBtn(), el('button', { class: 'btn small primary', onclick: () => openContactForm() }, 'New contact')))
+    const side = el('aside', { class: 'side' },
+      el('button', { class: 'logo', onclick: () => go('today') }, 'Cole Rogers'),
+      el('div', { class: 'side-sub', text: 'Marcus & Millichap' }),
+      el('nav', { class: 'side-nav' }, TABS.map(([k, label]) => el('button', { class: S.tab === k ? 'on' : '', onclick: () => go(k) }, ico(k), el('span', { text: label }),
+        k === 'today' && due ? el('b', { class: 'count', text: due }) : null))),
+      el('div', { class: 'side-foot' },
+        el('div', { class: 'side-row' }, el('span', { class: 'muted', text: 'Calls open in' }), callBtn()),
+        el('div', { class: 'side-row' }, el('span', { class: 'muted', text: 'Layout' }), el('button', { class: 'btn small ghost', title: 'Switch back to the original top-tab layout', onclick: () => setLayout('classic') }, 'Classic')),
+        el('button', { class: 'btn small ghost signout', onclick: () => sb.auth.signOut() }, 'Sign out')))
+    const main = el('main', { class: (S.tab === 'map' ? 'full' : S.tab === 'pipeline' && S.pipeMode === 'board' ? 'wide' : '') + (soft ? '' : ' enter') })
+    return finishRender({ soft, app, top, main, wrap: m => el('div', { class: 'shell' }, side, el('div', { class: 'content' }, top, m)) })
+  }
+  top = el('header', { class: 'top' },
     el('div', { class: 'topbar' },
       el('button', { class: 'logo', onclick: () => go('today') }, 'Cole Rogers'),
       gsearch,
       el('div', { class: 'right' },
         el('div', { class: 'live' }, el('i'), el('span', { text: 'Live' })),
-        el('button', { class: 'btn small ghost callwith', title: 'Choose what phone links open', onclick: () => {
-          const next = callWith() === 'webex' ? 'phone' : 'webex'
-          try { localStorage.setItem('callWith', next) } catch { }
-          toast(next === 'webex' ? 'Phone numbers now open Webex' : 'Phone numbers now open your phone app')
-          render({ soft: true }); if (DRAWER.kind) refreshDrawer(true)
-        } }, callWith() === 'webex' ? 'Webex' : 'Phone'),
-        INSTALL.prompt ? el('button', { class: 'btn small ghost', title: 'Install Cole CRM as a desktop app', onclick: installApp }, 'Install app') : null,
+        callBtn(), installBtn(),
+        el('button', { class: 'btn small ghost', title: 'Switch to the sidebar layout', onclick: () => setLayout('side') }, 'Sidebar'),
         el('button', { class: 'btn small primary', onclick: () => openContactForm() }, 'New contact'),
         el('button', { class: 'btn small ghost signout', onclick: () => sb.auth.signOut() }, 'Sign out'))),
     el('nav', { class: 'tabs' }, TABS.map(([k, label]) => el('button', { class: S.tab === k ? 'on' : '', onclick: () => go(k) }, label,
       k === 'today' && due ? el('span', { class: 'count', text: due }) : null))))
   const main = el('main', { class: (S.tab === 'map' ? 'full' : S.tab === 'pipeline' && S.pipeMode === 'board' ? 'wide' : '') + (soft ? '' : ' enter') })
+  return finishRender({ soft, app, top, main, wrap: null })
+}
+function finishRender({ soft, app, top, main, wrap }) {
   const view = { today: todayView, contacts: contactsView, prospects: prospectsView, pipeline: pipelineView, calendar: calendarView, map: mapView, buyers: buyersView, meetings: meetingsView, notes: notesView, holiday: holidayView, kpis: kpiView }[S.tab] || todayView
   const active = document.activeElement
   const focused = soft && active && active.dataset && active.dataset.keep
   const caret = focused ? active.selectionStart : null
   const scrollY = soft ? window.scrollY : 0
+  const sideScroll = soft ? document.querySelector('.side-nav')?.scrollTop : 0
   const boardScroll = soft ? document.querySelector('.board')?.scrollLeft : 0
   main.append(view())
-  app.replaceChildren(top, main)
+  if (wrap) app.replaceChildren(wrap(main)); else app.replaceChildren(top, main)
   document.documentElement.style.setProperty('--top-h', top.offsetHeight + 'px')
   if (!soft) countUp(main)
   paintLive()
-  if (soft) { window.scrollTo(0, scrollY); const b = document.querySelector('.board'); if (b && boardScroll) b.scrollLeft = boardScroll }
+  if (soft) { window.scrollTo(0, scrollY); const b = document.querySelector('.board'); if (b && boardScroll) b.scrollLeft = boardScroll; const sn = document.querySelector('.side-nav'); if (sn && sideScroll) sn.scrollTop = sideScroll }
   if (focused) { const n = document.querySelector(`[data-keep="${focused}"]`); if (n) { n.focus(); try { n.setSelectionRange(caret, caret) } catch { } } }
   if (S.tab === 'map') requestAnimationFrame(() => { MAP.map?.invalidateSize(); refreshMap() })
   if (soft && DRAWER.kind) refreshDrawer()
@@ -377,6 +425,30 @@ function todayView() {
   const dueIds = [...overdue, ...due].map(c => c.id), weekIds = week.map(c => c.id)
   const block = (title, arr, empty, queue) => [el('div', { class: 'section-title', text: `${title} (${arr.length})` }),
     el('div', { class: 'card' }, arr.length ? el('ul', { class: 'list' }, arr.map(c => contactRow(c, { queue }))) : el('div', { class: 'empty', text: empty }))]
+  const startBtns = dueIds.length ? el('div', { class: 'actions', style: 'margin-top:14px' },
+      el('button', { class: 'btn primary', onclick: () => startQueue(dueIds, dueIds.find(id => !QUEUE.done.has(id)) || dueIds[0]) }, `Start calling (${dueIds.length})`),
+      el('button', { class: 'btn listen-btn', title: 'Full-screen Call Mode: listens to your side and fills in the outcome and tags', onclick: () => { const id = dueIds.find(id => !QUEUE.done.has(id)) || dueIds[0]; startQueue(dueIds, id); openListen(contactById(id)) } }, `Call Mode (${dueIds.length})`)) : null
+  if (layout() === 'side') {
+    const recentList = el('div', { class: 'card' }, recent.length ? el('ul', { class: 'list' }, recent.map(v => {
+      const c = contactById(v.contact_id)
+      return el('li', { class: 'item', onclick: () => c && openContact(c.id) },
+        el('div', { class: 'who' }, el('div', { class: 'name', text: c ? c.name : v.contact_id }), el('div', { class: 'sub', text: v.notes })),
+        el('div', { class: 'when', text: fmt(v.talked_on) }))
+    })) : el('div', { class: 'empty', text: 'No conversations yet.' }))
+    return el('div', { class: 'today2' },
+      el('section', { class: 'today-main' },
+        el('div', { class: 'head' }, el('div', null,
+          el('div', { class: 'eyebrow', text: 'Today' }),
+          el('h1', { text: overdue.length + due.length ? `${overdue.length + due.length} call${overdue.length + due.length === 1 ? '' : 's'} to make` : 'A clear day' }),
+          el('p', { class: 'muted', text: T.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) })), startBtns),
+        overdue.length ? block('Overdue', overdue, '', dueIds) : null,
+        block('Today', due, 'Nothing scheduled for today.', dueIds),
+        block('Next 7 days', week, 'Nothing in the next week.', weekIds)),
+      el('aside', { class: 'today-side' },
+        el('div', { class: 'stats stats-col' }, stat(due.length, 'Due today'), stat(overdue.length, 'Overdue'), stat(week.length, 'Next 7 days'), stat(active.length, 'Active deals', () => go('pipeline'))),
+        active.length ? [el('div', { class: 'section-title', text: `Active deals (${active.length})` }), el('div', { class: 'card' }, el('ul', { class: 'list' }, active.slice(0, 6).map(propRow)))] : null,
+        el('div', { class: 'section-title', text: 'Recent conversations' }), recentList))
+  }
   return el('div', null,
     el('div', { class: 'head' }, el('div', null,
       el('h1', { text: T.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) }),
