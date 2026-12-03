@@ -253,21 +253,28 @@ function dueCount() { const T = ymd(today()); return S.contacts.filter(c => c.ne
 function render({ soft } = {}) {
   const app = document.getElementById('app')
   const due = dueCount()
+  const gsearch = el('label', { class: 'gsearch' },
+    el('span', { class: 'gs-icon', 'aria-hidden': 'true', text: '⌕' }),
+    el('input', { type: 'search', placeholder: 'Search clients, buildings, notes, phone…', 'aria-label': 'Search', value: S.q, 'data-keep': 'gq',
+      oninput: e => { S.q = e.target.value; if (S.tab !== 'contacts') { S.tab = 'contacts'; localStorage.setItem('tab', 'contacts') } render({ soft: true }) } }),
+    el('kbd', { text: 'Ctrl K' }))
   const top = el('header', { class: 'top' },
-    el('div', { class: 'logo' }, el('i'), 'Cole CRM'),
+    el('div', { class: 'topbar' },
+      el('button', { class: 'logo', onclick: () => go('today') }, 'Cole Rogers'),
+      gsearch,
+      el('div', { class: 'right' },
+        el('div', { class: 'live' }, el('i'), el('span', { text: 'Live' })),
+        el('button', { class: 'btn small ghost callwith', title: 'Choose what phone links open', onclick: () => {
+          const next = callWith() === 'webex' ? 'phone' : 'webex'
+          try { localStorage.setItem('callWith', next) } catch { }
+          toast(next === 'webex' ? 'Phone numbers now open Webex' : 'Phone numbers now open your phone app')
+          render({ soft: true }); if (DRAWER.kind) refreshDrawer(true)
+        } }, callWith() === 'webex' ? 'Webex' : 'Phone'),
+        INSTALL.prompt ? el('button', { class: 'btn small ghost', title: 'Install Cole CRM as a desktop app', onclick: installApp }, 'Install app') : null,
+        el('button', { class: 'btn small primary', onclick: () => openContactForm() }, 'New contact'),
+        el('button', { class: 'btn small ghost signout', onclick: () => sb.auth.signOut() }, 'Sign out'))),
     el('nav', { class: 'tabs' }, TABS.map(([k, label]) => el('button', { class: S.tab === k ? 'on' : '', onclick: () => go(k) }, label,
-      k === 'today' && due ? el('span', { class: 'count', text: due }) : null))),
-    el('div', { class: 'right' },
-      el('div', { class: 'live' }, el('i'), el('span', { text: 'Live' })),
-      el('button', { class: 'btn small ghost callwith', title: 'Choose what phone links open', onclick: () => {
-        const next = callWith() === 'webex' ? 'phone' : 'webex'
-        try { localStorage.setItem('callWith', next) } catch { }
-        toast(next === 'webex' ? 'Phone numbers now open Webex' : 'Phone numbers now open your phone app')
-        render({ soft: true }); if (DRAWER.kind) refreshDrawer(true)
-      } }, callWith() === 'webex' ? '📞 Webex' : '📞 Phone'),
-      INSTALL.prompt ? el('button', { class: 'btn small ghost', title: 'Install Cole CRM as a desktop app', onclick: installApp }, '⬇ Install app') : null,
-      el('button', { class: 'btn small primary', onclick: () => openContactForm() }, '+ Contact'),
-      el('button', { class: 'btn small ghost signout', onclick: () => sb.auth.signOut() }, 'Sign out')))
+      k === 'today' && due ? el('span', { class: 'count', text: due }) : null))))
   const main = el('main', { class: S.tab === 'map' ? 'full' : S.tab === 'pipeline' && S.pipeMode === 'board' ? 'wide' : '' })
   const view = { today: todayView, contacts: contactsView, prospects: prospectsView, pipeline: pipelineView, calendar: calendarView, map: mapView, buyers: buyersView, meetings: meetingsView, notes: notesView, holiday: holidayView, kpis: kpiView }[S.tab] || todayView
   const active = document.activeElement
@@ -277,6 +284,7 @@ function render({ soft } = {}) {
   const boardScroll = soft ? document.querySelector('.board')?.scrollLeft : 0
   main.append(view())
   app.replaceChildren(top, main)
+  document.documentElement.style.setProperty('--top-h', top.offsetHeight + 'px')
   paintLive()
   if (soft) { window.scrollTo(0, scrollY); const b = document.querySelector('.board'); if (b && boardScroll) b.scrollLeft = boardScroll }
   if (focused) { const n = document.querySelector(`[data-keep="${focused}"]`); if (n) { n.focus(); try { n.setSelectionRange(caret, caret) } catch { } } }
@@ -318,8 +326,8 @@ function todayView() {
     el('div', { class: 'stats' },
       stat(due.length, 'Due today'), stat(overdue.length, 'Overdue'), stat(week.length, 'Next 7 days'), stat(active.length, 'Active deals', () => go('pipeline'))),
     dueIds.length ? el('div', { class: 'actions', style: 'margin-top:14px' },
-      el('button', { class: 'btn primary', onclick: () => startQueue(dueIds, dueIds.find(id => !QUEUE.done.has(id)) || dueIds[0]) }, `▶ Start calling (${dueIds.length})`),
-      el('button', { class: 'btn listen-btn', title: 'Full-screen Call Mode: listens to your side and fills in the outcome and tags', onclick: () => { const id = dueIds.find(id => !QUEUE.done.has(id)) || dueIds[0]; startQueue(dueIds, id); openListen(contactById(id)) } }, `🎙 Call Mode (${dueIds.length})`)) : null,
+      el('button', { class: 'btn primary', onclick: () => startQueue(dueIds, dueIds.find(id => !QUEUE.done.has(id)) || dueIds[0]) }, `Start calling (${dueIds.length})`),
+      el('button', { class: 'btn listen-btn', title: 'Full-screen Call Mode: listens to your side and fills in the outcome and tags', onclick: () => { const id = dueIds.find(id => !QUEUE.done.has(id)) || dueIds[0]; startQueue(dueIds, id); openListen(contactById(id)) } }, `Call Mode (${dueIds.length})`)) : null,
     overdue.length ? block('Overdue', overdue, '', dueIds) : null,
     block('Today', due, 'Nothing scheduled for today.', dueIds),
     block('Next 7 days', week, 'Nothing in the next week.', weekIds),
@@ -1001,7 +1009,10 @@ function showDrawer(content) {
   document.body.append(el('div', { class: 'scrim', onclick: closeDrawer }), d)
   return d
 }
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer() })
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeDrawer()
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { const g = document.querySelector('.gsearch input'); if (g) { e.preventDefault(); closeDrawer(); g.focus(); g.select() } }
+})
 // Call queue: a snapshot of the list Cole opened a card from, so logging an outcome moves straight to the next person
 const QUEUE = { ids: [], done: new Set(), day: '' }
 function startQueue(ids, id) {
@@ -1353,7 +1364,7 @@ function contactDetail(c) {
     el('div', { class: 'actions', style: 'margin-top:8px' },
       c.contact_type ? el('span', { class: 'tag ' + c.contact_type, text: c.contact_type }) : null,
       el('span', { class: 'muted', style: 'font-size:13px', text: (CADENCE[c.priority] || CADENCE.C).label + ' follow-up' }),
-      tel ? el('button', { class: 'btn small listen-btn', style: 'margin-left:auto', title: 'Opens Call Mode: dials and listens to your side, then fills in the outcome and tags', onclick: () => openListen(c) }, '🎙 Call & listen') : null,
+      tel ? el('button', { class: 'btn small listen-btn', style: 'margin-left:auto', title: 'Opens Call Mode: dials and listens to your side, then fills in the outcome and tags', onclick: () => openListen(c) }, 'Call & listen') : null,
       tel ? el('a', { class: 'btn small primary', href: tel }, 'Call ' + (isOtherPerson(c, calling) ? calling.person_name.split(' ')[0] + ' · ' : '') + callNum) : null,
       smsHref(callNum) ? el('a', { class: 'btn small', href: smsHref(callNum) }, 'Text') : null),
     el('div', { class: 'nextcall' }, el('span', { class: 'muted', text: 'Next call' }), el('b', { text: fmt(c.next_follow_up, LONG) + (c.next_follow_up ? ' · ' + (c.next_time ? fmtTime(c.next_time) : 'first call block') : '') }), c.next_note ? el('div', { text: c.next_note }) : null),
@@ -1361,7 +1372,7 @@ function contactDetail(c) {
     el('div', { class: 'section-title', text: 'How did the call go?' }),
     pitchTip(),
     outcomeBar(c, notes),
-    el('button', { class: 'btn small primary', style: 'margin-top:10px', onclick: () => openMeetingForm({ contactId: c.id }) }, '📝 Log meeting notes'),
+    el('button', { class: 'btn small primary', style: 'margin-top:10px', onclick: () => openMeetingForm({ contactId: c.id }) }, 'Log meeting notes'),
     milestoneBar(c),
     holidayButton(c),
     el('div', { class: 'section-title', text: `Properties (${props.length})` }),
@@ -3500,8 +3511,8 @@ async function setHolidaySent(h, sent) {
 function holidayButton(c) {
   const h = holidayFor(c.id)
   return el('div', { style: 'margin-top:8px' }, h
-    ? el('button', { class: 'btn small', onclick: () => { go('holiday') ; closeDrawer() } }, h.sent_on ? `🎄 Holiday note sent ${fmt(h.sent_on, { month: 'short', day: 'numeric' })}` : `🎄 On ${holYear()} holiday list ›`)
-    : el('button', { class: 'btn small', onclick: async e => { e.currentTarget.disabled = true; try { await addToHoliday([c.id]); toast(`${c.name} added to holiday notes`); render({ soft: true }); refreshDrawer(true) } catch (x) { toast(x.message) } } }, '🎄 Add to holiday notes'))
+    ? el('button', { class: 'btn small', onclick: () => { go('holiday') ; closeDrawer() } }, h.sent_on ? `Holiday note sent ${fmt(h.sent_on, { month: 'short', day: 'numeric' })}` : `On ${holYear()} holiday list ›`)
+    : el('button', { class: 'btn small', onclick: async e => { e.currentTarget.disabled = true; try { await addToHoliday([c.id]); toast(`${c.name} added to holiday notes`); render({ soft: true }); refreshDrawer(true) } catch (x) { toast(x.message) } } }, 'Add to holiday notes'))
 }
 function holidayRow(h) {
   const c = contactById(h.contact_id); if (!c) return null
@@ -3532,7 +3543,7 @@ function holidayView() {
       el('div', { class: 'actions' },
         years.length > 1 ? el('select', { onchange: e => { S.holYear = Number(e.target.value); render({ soft: true }) } }, years.map(v => el('option', { value: v, text: v, selected: v === y }))) : null,
         el('button', { class: 'btn primary', onclick: openHolidayPicker }, '+ Add people'))),
-    el('div', { class: 'stack', style: 'margin-top:10px' }, list.length ? list.map(holidayRow) : el('div', { class: 'card empty', text: 'Nobody on the list yet — tap “+ Add people”, or use “🎄 Add to holiday notes” on any contact card.' })))
+    el('div', { class: 'stack', style: 'margin-top:10px' }, list.length ? list.map(holidayRow) : el('div', { class: 'card empty', text: 'Nobody on the list yet — tap “+ Add people”, or use “Add to holiday notes” on any contact card.' })))
 }
 function openHolidayPicker() {
   const y = holYear(), picked = new Set()
@@ -3571,4 +3582,4 @@ function openHolidayPicker() {
 boot()
 
 // Dev-only hook for testing Call Mode without signing in (removed from production builds)
-if (import.meta.env.DEV) window.__cm = { openListen, paintReview, LISTEN, S, BT, bestTimesSection }
+if (import.meta.env.DEV) window.__cm = { openListen, paintReview, LISTEN, S, BT, bestTimesSection, render, openContact, KPI }
