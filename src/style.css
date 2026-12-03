@@ -976,3 +976,20 @@ body { background: #050d1f; }
 @keyframes crownsway { from { transform: rotate(-2.2deg); } to { transform: rotate(2.4deg); } }
 @keyframes frondsway { from { transform: translateY(-2px); } to { transform: translateY(4px); } }
 @media (prefers-reduced-motion: reduce) { .palm .crown, .palm .frond { animation: none; } }
+
+/* ---------- Drawn beach follows the time of day (vars set by applySky) ---------- */
+.beach .sky { background: linear-gradient(180deg, var(--sky1, #040b1c) 0%, var(--sky2, #08183a) 35%, var(--sky3, #0f2d58) 70%, var(--sky4, #1f4f7e) 100%); transition: background 2s; }
+.beach .stars { opacity: var(--stars, 1); transition: opacity 3s; }
+.beach .sun { left: var(--sunx, 50%); right: auto; top: var(--suny, 120%); width: 72px; height: 72px; margin: -36px 0 0 -36px; border-radius: 50%; opacity: var(--sunop, 0);
+  background: radial-gradient(circle at 45% 42%, #fffef6, color-mix(in srgb, #fff6d8 calc((1 - var(--gold, 0)) * 100%), #ffb86a) 60%, color-mix(in srgb, #ffe6a8 calc((1 - var(--gold, 0)) * 100%), #ff8a4a) 100%);
+  box-shadow: 0 0 50px 18px rgba(255,240,200,.55), 0 0 160px 70px rgba(255, 210, 140, calc(.25 + var(--gold, 0) * .3)); transition: top 30s linear, left 30s linear, opacity 3s; }
+.beach .moon, .layout-side .beach .moon { left: var(--moonx, 72%); top: var(--moony, 13%); width: 74px; height: 74px; margin: -37px 0 0 -37px; opacity: var(--ma, 1); transition: top 30s linear, left 30s linear, opacity 3s; }
+.beach .horizon-glow { background: radial-gradient(55% 100% at var(--sunx, 24%) 100%, rgba(255,170,110, calc(var(--warm, 0) * 1.1)), transparent 70%), radial-gradient(40% 90% at var(--moonx, 72%) 100%, rgba(190,215,255, calc(var(--ma, 1) * .16)), transparent 70%); }
+.beach .sea { background: linear-gradient(180deg, var(--sea1, #1a4a78) 0%, var(--sea2, #0f3460) 14%, var(--sea3, #0a284c) 45%, var(--sea4, #0b2d4f) 100%); transition: background 2s; }
+.glint, .layout-side .glint { left: var(--lx, 72%); opacity: var(--glintop, 1); }
+.glint i { background: linear-gradient(90deg, transparent, var(--glint, rgba(255,248,225,.85)), transparent); }
+.beach .sand .sd1 { stop-color: var(--sd1, #5b5040); } .beach .sand .sd2 { stop-color: var(--sd2, #3f372b); } .beach .sand .sd3 { stop-color: var(--sd3, #1f1b15); }
+.palm .trunk { fill: var(--trunk, #050c18); }
+.palm .frond { stroke: var(--frond, #050c18); }
+.palm .nuts circle { fill: color-mix(in srgb, var(--trunk, #050c18) 70%, #000); }
+.beach .daywash { background: linear-gradient(180deg, rgba(4,14,32, calc(var(--day, 0) * .26)), rgba(4,14,32, calc(var(--day, 0) * .12)) 60%, rgba(4,14,32, calc(var(--day, 0) * .18))); }

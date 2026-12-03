@@ -4,6 +4,7 @@ import 'leaflet/dist/leaflet.css'
 import * as esri from 'esri-leaflet'
 import './style.css'
 import Papa from 'papaparse'
+import { skyState } from './beachgl.js'
 import { parseCall, OUTCOMES, TAG_GROUPS, ALL_TAGS, addBusinessDays as addBiz } from './callparse.js'
 
 /* ---------- Config ---------- */
@@ -252,18 +253,19 @@ function mountAmbient() {
   const glint = el('div', { class: 'glint' })
   for (let i = 0; i < 26; i++) { const y = i / 26, w = 14 + y * 120 * rnd(.6, 1.2); glint.append(el('i', { style: `top:${(y * 100).toFixed(1)}%;width:${w.toFixed(0)}px;margin-left:${(-w / 2 + rnd(-18, 18) * y).toFixed(0)}px;animation-delay:-${rnd(0, 3).toFixed(2)}s;animation-duration:${rnd(1.8, 3.6).toFixed(2)}s` })) }
   const swells = el('div', { class: 'swells' }, [0, 1, 2, 3, 4].map(i => svg('swell sw' + i, '0 0 1200 20', `<path d="${waveD(1200, 3 + i * 1.6, 10, 8 + i)}" fill="none" stroke="rgba(170,210,255,${(.10 + i * .04).toFixed(2)})" stroke-width="${1 + i * .4}"/>`)))
-  const sand = svg('sand', '0 0 1200 200', `<defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b5040"/><stop offset=".25" stop-color="#3f372b"/><stop offset="1" stop-color="#1f1b15"/></linearGradient></defs>
+  const sand = svg('sand', '0 0 1200 200', `<defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1"><stop class="sd1" offset="0" stop-color="#5b5040"/><stop class="sd2" offset=".25" stop-color="#3f372b"/><stop class="sd3" offset="1" stop-color="#1f1b15"/></linearGradient></defs>
     <path d="M0 40 C 200 10, 380 60, 600 34 S 980 12, 1200 38 V200 H0 Z" fill="url(#sg)"/><path d="M0 40 C 200 10, 380 60, 600 34 S 980 12, 1200 38" fill="none" stroke="rgba(255,240,215,.10)" stroke-width="2"/>`)
   const wash = (cls) => svg('wash ' + cls, '0 0 1200 120', `<defs><linearGradient id="wg${cls}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgba(235,245,255,.75)"/><stop offset=".18" stop-color="rgba(150,200,235,.35)"/><stop offset="1" stop-color="rgba(40,110,160,0)"/></linearGradient></defs>
     <path d="M0 30 C 120 8, 220 40, 340 22 S 560 4, 700 26 S 960 44, 1080 20 S 1180 18, 1200 24 V120 H0 Z" fill="url(#wg${cls})"/>`)
   document.body.prepend(el('div', { class: 'ambient beach', 'aria-hidden': 'true' },
-    el('div', { class: 'sky' }), stars, el('div', { class: 'moon' }), el('div', { class: 'horizon-glow' }),
+    el('div', { class: 'sky' }), stars, el('div', { class: 'sun' }), el('div', { class: 'moon' }), el('div', { class: 'horizon-glow' }),
     el('div', { class: 'sea' }, glint, swells),
     el('div', { class: 'shore' }, sand, el('div', { class: 'washes' }, wash('w1'), wash('w2'))),
     el('div', { class: 'palms' }, palmTree('p1', { lean: 70, fronds: 9, size: 1 }), palmTree('p2', { lean: -40, fronds: 8, size: .78 }), palmTree('p3', { lean: -85, fronds: 9, size: .95 }), palmTree('p4', { lean: 30, fronds: 7, size: .6 })),
     el('div', { class: 'daywash' }), el('div', { class: 'amb-spot' })))
   // Real-time rendered beach when the browser supports WebGL; the drawn scene above stays as the fallback
   // (The WebGL beach in beachgl.js is kept in the repo but switched off — Cole prefers the drawn beach.)
+  applySky(); setInterval(applySky, 30000)
   if (REDUCED) return
   let raf = 0
   window.addEventListener('pointermove', e => {
@@ -284,6 +286,35 @@ function mountAmbient() {
     if (getComputedStyle(b).position === 'static') b.style.position = 'relative'
     b.style.overflow = 'hidden'; b.append(ink); setTimeout(() => ink.remove(), 650)
   })
+}
+// Time of day for the drawn beach: colours, sun and moon follow the real clock (St. Pete sunrise/sunset).
+// ?hour=17.5 in the address previews another time.
+const SKY_KEYS = [
+  [-.25, { sky1: '#040b1c', sky2: '#08183a', sky3: '#0f2d58', sky4: '#1f4f7e', sea1: '#1a4a78', sea2: '#0f3460', sea3: '#0a284c', sea4: '#0b2d4f', sd1: '#5b5040', sd2: '#3f372b', sd3: '#1f1b15', trunk: '#050c18', frond: '#050c18', warm: 0, stars: 1 }],
+  [-.06, { sky1: '#0b1433', sky2: '#2a2a5c', sky3: '#6a4a78', sky4: '#d9876a', sea1: '#6a5a7a', sea2: '#2c3560', sea3: '#16284a', sea4: '#12284a', sd1: '#6e5a4a', sd2: '#4a3d33', sd3: '#261f1a', trunk: '#0b0f1d', frond: '#0b0f1d', warm: .35, stars: .35 }],
+  [.08, { sky1: '#2a3f7a', sky2: '#6c6f9e', sky3: '#e39a73', sky4: '#ffc78a', sea1: '#f0b27e', sea2: '#5d6f99', sea3: '#2c4f78', sea4: '#24486a', sd1: '#c49a70', sd2: '#9c7652', sd3: '#5c4532', trunk: '#2a2218', frond: '#1d2a1e', warm: .55, stars: 0 }],
+  [.45, { sky1: '#1f5fae', sky2: '#3f86cf', sky3: '#7fb7e6', sky4: '#cfe7f7', sea1: '#8fd0e8', sea2: '#2f9cc0', sea3: '#1b7aa5', sea4: '#17739a', sd1: '#f0dcb4', sd2: '#dcc392', sd3: '#b89c6e', trunk: '#6b5236', frond: '#2f6b3a', warm: 0, stars: 0 }],
+]
+const hexMix = (a, b, k) => { const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); const A = p(a), B = p(b); return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * k).toString(16).padStart(2, '0')).join('') }
+function applySky() {
+  const forced = parseFloat(new URLSearchParams(location.search).get('hour'))
+  const d = new Date(), hour = isNaN(forced) ? d.getHours() + d.getMinutes() / 60 : forced
+  const HZ = .40, st = skyState(hour, HZ), SE = st.SE
+  let i = 0; while (i < SKY_KEYS.length - 2 && SE > SKY_KEYS[i + 1][0]) i++
+  const [e0, A] = SKY_KEYS[i], [e1, B] = SKY_KEYS[i + 1]
+  const k = Math.max(0, Math.min(1, (SE - e0) / (e1 - e0)))
+  const r = document.documentElement.style
+  for (const key in A) r.setProperty('--' + key, typeof A[key] === 'number' ? (A[key] + (B[key] - A[key]) * k).toFixed(3) : hexMix(A[key], B[key], k))
+  const sunUp = Math.max(0, Math.min(1, (SE + .06) / .1))
+  const gold = Math.max(0, Math.min(1, 1 - Math.abs(SE - .06) / .2))
+  r.setProperty('--sunx', (st.sun[0] * 100).toFixed(2) + '%'); r.setProperty('--suny', ((1 - st.sun[1]) * 100).toFixed(2) + '%')
+  r.setProperty('--sunop', sunUp.toFixed(3)); r.setProperty('--gold', gold.toFixed(3))
+  r.setProperty('--moonx', (st.moon[0] * 100).toFixed(2) + '%'); r.setProperty('--moony', ((1 - st.moon[1]) * 100).toFixed(2) + '%'); r.setProperty('--ma', st.MA.toFixed(3))
+  const sunLight = SE > -.04
+  r.setProperty('--lx', ((sunLight ? st.sun[0] : st.moon[0]) * 100).toFixed(2) + '%')
+  r.setProperty('--glint', sunLight ? (gold > .4 ? 'rgba(255,205,150,.95)' : 'rgba(255,255,245,.95)') : 'rgba(255,248,225,.85)')
+  r.setProperty('--glintop', (sunLight ? sunUp : st.MA).toFixed(3))
+  r.setProperty('--day', Math.max(0, Math.min(1, (SE + .05) / .4)).toFixed(3))
 }
 // A palm tree silhouette (SVG): tapered curved trunk with rings, coconuts, and feathery fronds that sway
 function palmTree(cls, { lean = 60, fronds = 8, size = 1 } = {}) {
