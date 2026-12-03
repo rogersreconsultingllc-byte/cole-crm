@@ -197,7 +197,7 @@ export function startBeachGL(host, { reduced = false } = {}) {
     if (!reduced) requestAnimationFrame(frame)
     if (document.hidden || now - last < 33) return // ~30 fps, paused while the tab is hidden
     last = now
-    if (now - skyAt > 20000) { // the sun and moon only need moving every 20 seconds
+    if (now - skyAt > 1000) { // follow the clock continuously (recomputed every second)
       sky = skyState(clockHour(), HZ); skyAt = now
       document.documentElement.style.setProperty('--day', Math.max(0, Math.min(1, (sky.SE + .05) / .4)).toFixed(3))
     }
