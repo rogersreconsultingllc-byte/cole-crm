@@ -5,7 +5,6 @@ import * as esri from 'esri-leaflet'
 import './style.css'
 import Papa from 'papaparse'
 import { parseCall, OUTCOMES, TAG_GROUPS, ALL_TAGS, addBusinessDays as addBiz } from './callparse.js'
-import { startBeachGL } from './beachgl.js'
 
 /* ---------- Config ---------- */
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || 'https://ucjicbvlctzrauahzvgf.supabase.co'
@@ -261,9 +260,10 @@ function mountAmbient() {
     el('div', { class: 'sky' }), stars, el('div', { class: 'moon' }), el('div', { class: 'horizon-glow' }),
     el('div', { class: 'sea' }, glint, swells),
     el('div', { class: 'shore' }, sand, el('div', { class: 'washes' }, wash('w1'), wash('w2'))),
+    el('div', { class: 'palms' }, palmTree('p1', { lean: 70, fronds: 9, size: 1 }), palmTree('p2', { lean: -40, fronds: 8, size: .78 }), palmTree('p3', { lean: -85, fronds: 9, size: .95 }), palmTree('p4', { lean: 30, fronds: 7, size: .6 })),
     el('div', { class: 'daywash' }), el('div', { class: 'amb-spot' })))
   // Real-time rendered beach when the browser supports WebGL; the drawn scene above stays as the fallback
-  try { const host = document.querySelector('.ambient.beach'); if (startBeachGL(host, { reduced: REDUCED })) host.classList.add('gl-on') } catch (e) { console.warn('Beach renderer off:', e) }
+  // (The WebGL beach in beachgl.js is kept in the repo but switched off — Cole prefers the drawn beach.)
   if (REDUCED) return
   let raf = 0
   window.addEventListener('pointermove', e => {
@@ -284,6 +284,46 @@ function mountAmbient() {
     if (getComputedStyle(b).position === 'static') b.style.position = 'relative'
     b.style.overflow = 'hidden'; b.append(ink); setTimeout(() => ink.remove(), 650)
   })
+}
+// A palm tree silhouette (SVG): tapered curved trunk with rings, coconuts, and feathery fronds that sway
+function palmTree(cls, { lean = 60, fronds = 8, size = 1 } = {}) {
+  const NS = 'http://www.w3.org/2000/svg', W = 500, H = 800
+  const base = [250, 800], top = [250 + lean, 150]
+  const ctrl = [250 - lean * .35, 430]
+  const q = (a, b, c, t) => (1 - t) * (1 - t) * a + 2 * (1 - t) * t * b + t * t * c
+  // trunk outline: offset the curve left/right, wider at the base
+  const L = [], Rr = []
+  for (let i = 0; i <= 24; i++) {
+    const t = i / 24, x = q(base[0], ctrl[0], top[0], t), y = q(base[1], ctrl[1], top[1], t)
+    const dx = 2 * (1 - t) * (ctrl[0] - base[0]) + 2 * t * (top[0] - ctrl[0]), dy = 2 * (1 - t) * (ctrl[1] - base[1]) + 2 * t * (top[1] - ctrl[1])
+    const len = Math.hypot(dx, dy), nx = -dy / len, ny = dx / len, w = 30 - 19 * t + 4 * Math.sin(Math.PI * t * 3) * (1 - t)
+    L.push([x + nx * w, y + ny * w]); Rr.push([x - nx * w, y - ny * w])
+  }
+  const trunk = 'M' + L.map(p => p.map(v => v.toFixed(1)).join(' ')).join(' L') + ' L' + Rr.reverse().map(p => p.map(v => v.toFixed(1)).join(' ')).join(' L') + ' Z'
+  let rings = ''
+  for (let i = 1; i < 22; i++) { const a = L[i], b = Rr[Rr.length - 1 - i]; rings += `M${a[0].toFixed(1)} ${a[1].toFixed(1)} Q ${((a[0] + b[0]) / 2).toFixed(1)} ${((a[1] + b[1]) / 2 + 5).toFixed(1)} ${b[0].toFixed(1)} ${b[1].toFixed(1)} ` }
+  // fronds: a drooping midrib with leaflets hanging off both sides
+  let fr = ''
+  for (let f = 0; f < fronds; f++) {
+    const ang = (-170 + (f / (fronds - 1)) * 160 + (Math.random() - .5) * 14) * Math.PI / 180
+    const len = 210 + Math.random() * 70, droop = 90 + Math.random() * 70
+    const ex = top[0] + Math.cos(ang) * len, ey = top[1] + Math.sin(ang) * len * .55 + droop
+    const cx = top[0] + Math.cos(ang) * len * .55, cy = top[1] + Math.sin(ang) * len * .6 - 40
+    let d = `M${top[0]} ${top[1]} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)} `
+    for (let i = 2; i <= 40; i++) {
+      const t = i / 40, x = q(top[0], cx, ex, t), y = q(top[1], cy, ey, t)
+      const dx = 2 * (1 - t) * (cx - top[0]) + 2 * t * (ex - cx), dy = 2 * (1 - t) * (cy - top[1]) + 2 * t * (ey - cy)
+      const l = Math.hypot(dx, dy), ux = dx / l, uy = dy / l, leaf = 62 * Math.sin(Math.PI * Math.min(1, t * 1.1)) + 8
+      for (const sgn of [1, -1]) { const lx = x + (-uy * sgn * .55 + ux * .35) * leaf, ly = y + (ux * sgn * .55 + uy * .35) * leaf + leaf * .85; d += `M${x.toFixed(1)} ${y.toFixed(1)} L${lx.toFixed(1)} ${ly.toFixed(1)} ` }
+    }
+    fr += `<path class="frond" style="animation-delay:-${(Math.random() * 6).toFixed(2)}s;animation-duration:${(5 + Math.random() * 3).toFixed(2)}s" d="${d}"/>`
+  }
+  const nuts = [[-12, 14], [10, 18], [-2, 26]].map(([x, y]) => `<circle cx="${top[0] + x}" cy="${top[1] + y}" r="9"/>`).join('')
+  const svg = document.createElementNS(NS, 'svg')
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('class', 'palm ' + cls); svg.style.setProperty('--s', size)
+  svg.innerHTML = `<path class="trunk" d="${trunk}"/><path class="rings" d="${rings}"/>
+    <g class="crown" style="transform-origin:${top[0]}px ${top[1]}px">${fr}<g class="nuts">${nuts}</g></g>`
+  return svg
 }
 // Big numbers count up when a page opens
 function countUp(root) {

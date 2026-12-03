@@ -959,3 +959,20 @@ body { background: #050d1f; }
 .layout-side .top.topline { background: rgba(5,14,32,.62); }
 .side { background: rgba(5,14,32,.70); }
 .head p, .head .muted { color: rgba(234,241,251,.86); }
+
+/* Palm trees (drawn beach) */
+.beach .palms { inset: 0; pointer-events: none; transform: translate3d(calc(var(--px, 0) * 16px), calc(var(--py, 0) * 6px), 0); }
+.palm { position: absolute; bottom: 0; height: calc(86vh * var(--s, 1)); width: auto; aspect-ratio: 5 / 8; overflow: visible; }
+.palm .trunk { fill: #050c18; stroke: rgba(150,180,220,.10); stroke-width: 1.5; }
+.palm .rings { fill: none; stroke: rgba(160,190,230,.09); stroke-width: 2; }
+.palm .frond { fill: none; stroke: #050c18; stroke-width: 2.6; stroke-linecap: round; transform-box: view-box; animation: frondsway ease-in-out infinite alternate; }
+.palm .crown { animation: crownsway 7s ease-in-out infinite alternate; transform-box: view-box; }
+.palm .nuts circle { fill: #060e1c; stroke: rgba(170,200,240,.12); }
+.palm.p1 { left: -9vh; bottom: -2vh; }
+.palm.p2 { left: 16vh; bottom: 2vh; opacity: .92; }
+.palm.p3 { right: -8vh; bottom: -3vh; }
+.palm.p4 { right: 30vh; bottom: 3vh; opacity: .85; }
+.palm.p2 .trunk, .palm.p4 .trunk, .palm.p2 .frond, .palm.p4 .frond { filter: drop-shadow(0 0 0 transparent); }
+@keyframes crownsway { from { transform: rotate(-2.2deg); } to { transform: rotate(2.4deg); } }
+@keyframes frondsway { from { transform: translateY(-2px); } to { transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .palm .crown, .palm .frond { animation: none; } }
