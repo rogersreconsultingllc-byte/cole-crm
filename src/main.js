@@ -485,7 +485,7 @@ function contactRow(c, { showDate = true, queue = null } = {}) {
         late ? el('span', { class: 'late', text: late + 'd overdue' }) : null),
       el('div', { class: 'sub', text: [c.next_note, c.address].filter(Boolean).join(' · ') || '—' })),
     showDate ? el('div', { class: 'when', text: fmt(c.next_follow_up, { weekday: 'short', month: 'short', day: 'numeric' }) + (c.next_time ? ' · ' + fmtTime(c.next_time) : '') }) : null,
-    tel ? el('a', { class: 'tel', href: tel, onclick: e => e.stopPropagation(), text: c.phone }) : null)
+    tel ? el('a', { class: 'tel', href: tel, onclick: callListen(c), text: c.phone }) : null)
 }
 function todayView() {
   const T = today(), Ts = ymd(T), wk = new Date(T); wk.setDate(wk.getDate() + 7); const Ws = ymd(wk)
@@ -1259,6 +1259,9 @@ function refreshDrawer(fresh) {
 }
 const markDirty = e => { e.target.dataset.dirty = '1' }
 
+// Clicking any contact's phone number: the link dials (Webex/phone) and Call Mode opens and starts listening
+const callListen = c => e => { e.stopPropagation(); setTimeout(() => openListen(c, { listen: true }), 30) }
+
 /* ---------- Logging calls ---------- */
 async function logCall(c, { note, talked, priority, next, nextTime, nextNote, meeting, propertyId, phoneStatus, tags, outcome, transcript }) {
   // Tag the call with whoever was on the number picked in "Calling"
@@ -1348,13 +1351,14 @@ function stopRec() {
   clearInterval(LISTEN.timer); LISTEN.timer = null
 }
 function closeListen() { stopRec(); LISTEN.node?.remove(); LISTEN.node = null; document.body.classList.remove('listening') }
-function openListen(c, { dial = false } = {}) {
+function openListen(c, { dial = false, listen = false } = {}) {
   closeListen()
   LISTEN.c = c; LISTEN.finals = []; LISTEN.interim = ''; LISTEN.started = 0
   const node = el('div', { class: 'listen' })
   LISTEN.node = node; document.body.append(node); document.body.classList.add('listening')
   paintCall(node, c)
   if (dial) LISTEN.dial?.()
+  else if (listen) LISTEN.startSoon?.()
 }
 const elapsed = () => { if (!LISTEN.started) return '0:00'; const s = Math.floor((Date.now() - LISTEN.started) / 1000); return `${Math.floor(s / 60)}:${pad(s % 60)}` }
 function primaryProp(c) { return propsFor(c.id).find(p => p.stage !== 'Dead') }
@@ -1412,6 +1416,7 @@ function paintCall(node, c) {
   startBtn.onclick = begin
   // Dial through Webex (or the phone app), then start listening once the call app has opened
   LISTEN.dial = tel ? () => { location.href = tel; setTimeout(() => { if (!LISTEN.on) begin() }, 1200) } : null
+  LISTEN.startSoon = () => setTimeout(() => { if (!LISTEN.on && LISTEN.c === c) begin() }, 1200)
   reviewBtn.onclick = () => {
     if (LISTEN.interim) { LISTEN.finals.push(LISTEN.interim); LISTEN.interim = '' }
     stopRec(); paintReview(node, c)
@@ -1577,8 +1582,7 @@ function contactDetail(c) {
     el('div', { class: 'actions', style: 'margin-top:8px' },
       c.contact_type ? el('span', { class: 'tag ' + c.contact_type, text: c.contact_type }) : null,
       el('span', { class: 'muted', style: 'font-size:13px', text: (CADENCE[c.priority] || CADENCE.C).label + ' follow-up' }),
-      tel ? el('button', { class: 'btn small listen-btn', style: 'margin-left:auto', title: 'Opens Call Mode: dials and listens to your side, then fills in the outcome and tags', onclick: () => openListen(c, { dial: true }) }, 'Call & listen') : null,
-      tel ? el('a', { class: 'btn small primary', href: tel }, 'Call ' + (isOtherPerson(c, calling) ? calling.person_name.split(' ')[0] + ' · ' : '') + callNum) : null,
+      tel ? el('a', { class: 'btn small primary', style: 'margin-left:auto', title: 'Dials and opens Call Mode, which listens to your side', href: tel, onclick: callListen(c) }, 'Call ' + (isOtherPerson(c, calling) ? calling.person_name.split(' ')[0] + ' · ' : '') + callNum) : null,
       smsHref(callNum) ? el('a', { class: 'btn small', href: smsHref(callNum) }, 'Text') : null),
     el('div', { class: 'nextcall' }, el('span', { class: 'muted', text: 'Next call' }), el('b', { text: fmt(c.next_follow_up, LONG) + (c.next_follow_up ? ' · ' + (c.next_time ? fmtTime(c.next_time) : 'first call block') : '') }), c.next_note ? el('div', { text: c.next_note }) : null),
     phonesSection(c),
@@ -1683,7 +1687,7 @@ function propertyDetail(p) {
     c ? el('div', { class: 'card owner', onclick: () => openContact(c.id) },
       el('span', { class: 'pri ' + (c.priority || 'C'), text: c.priority || 'C' }),
       el('div', { class: 'who' }, el('div', { class: 'name', text: c.name }), el('div', { class: 'sub', text: c.next_follow_up ? `Next call ${fmt(c.next_follow_up, LONG)}${c.next_note ? ' — ' + c.next_note : ''}` : 'No call scheduled' })),
-      c.phone ? el('a', { class: 'tel', href: telHref(c.phone), onclick: e => e.stopPropagation(), text: c.phone }) : null)
+      c.phone ? el('a', { class: 'tel', href: telHref(c.phone), onclick: callListen(c), text: c.phone }) : null)
       : el('p', { class: 'muted', text: 'No owner contact linked yet. Edit the property to link one.' }),
     el('dl', { class: 'facts' },
       el('dt', { text: 'Address' }), el('dd', null, el('a', { href: mapsHref(addrOf(p)), target: '_blank', rel: 'noopener', text: addrOf(p) })),
@@ -1767,7 +1771,7 @@ function buyerMatchSection(p) {
         el('div', { class: 'who' },
           el('div', { class: 'name' }, b.name, el('span', { class: 'muted', style: 'font-weight:400;font-size:12px', text: m.level === 'match' ? 'fits' : 'possible fit' }), /^ON HOLD/i.test(b.notes || '') ? el('span', { class: 'tag', text: 'On hold — don’t pitch yet' }) : null),
           el('div', { class: 'sub', text: [buyerCriteria(b), m.unknown.length ? 'unknown: ' + m.unknown.join(', ') : null].filter(Boolean).join(' · ') })),
-        (c?.phone || b.phone) ? el('a', { class: 'tel', href: telHref(c?.phone || b.phone), onclick: e => e.stopPropagation(), text: c?.phone || b.phone }) : null)
+        (c?.phone || b.phone) ? el('a', { class: 'tel', href: telHref(c?.phone || b.phone), onclick: c ? callListen(c) : e => e.stopPropagation(), text: c?.phone || b.phone }) : null)
     }))) : el('p', { class: 'muted', style: 'font-size:13px;margin:0', text: 'No buyer on your list fits this one yet.' }))
 }
 const buyerCriteria = b => [(b.markets || []).join('/'), (b.product_types || []).join('/'), sfRange(b), priceRange(b)].filter(Boolean).join(' · ')
@@ -3582,7 +3586,7 @@ function phonesSection(c) {
     } }, PHONE_STATUSES.map(s => el('option', { value: s, text: s, selected: s === ph.status })))
     return el('div', { class: 'cphone' + (dead ? ' dead' : '') + (on ? ' on' : '') },
       el('div', { class: 'ph-head' },
-        el('a', { class: 'tel', href: telHref(ph.phone), onclick: () => { pick(ph); setTimeout(() => refreshDrawer(), 50) }, text: ph.phone }),
+        el('a', { class: 'tel', href: telHref(ph.phone), onclick: e => { pick(ph); callListen(c)(e) }, text: ph.phone }),
         el('b', { text: ph.person_name || 'Unknown' }),
         ph.role ? el('span', { class: other ? 'cotag' : 'ptag', text: ph.role }) : null,
         ph.is_primary ? el('span', { class: 'ptag good', text: '★ Main' }) : null,
