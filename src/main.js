@@ -503,7 +503,7 @@ function todayView() {
     el('div', { class: 'card' }, arr.length ? el('ul', { class: 'list' }, arr.map(c => contactRow(c, { queue }))) : el('div', { class: 'empty', text: empty }))]
   const startBtns = dueIds.length ? el('div', { class: 'actions', style: 'margin-top:14px' },
       el('button', { class: 'btn primary', onclick: () => startQueue(dueIds, dueIds.find(id => !QUEUE.done.has(id)) || dueIds[0]) }, `Start calling (${dueIds.length})`),
-      el('button', { class: 'btn listen-btn', title: 'Full-screen Call Mode: listens to your side and fills in the outcome and tags', onclick: () => { const id = dueIds.find(id => !QUEUE.done.has(id)) || dueIds[0]; startQueue(dueIds, id); openListen(contactById(id)) } }, `Call Mode (${dueIds.length})`)) : null
+      el('button', { class: 'btn listen-btn', title: 'Full-screen Call Mode: listens to your side and fills in the outcome and tags', onclick: () => { const id = dueIds.find(id => !QUEUE.done.has(id)) || dueIds[0]; startQueue(dueIds, id); openListen(contactById(id), { dial: true }) } }, `Start call block (${dueIds.length})`)) : null
   if (layout() === 'side') {
     const recentList = el('div', { class: 'card' }, recent.length ? el('ul', { class: 'list' }, recent.map(v => {
       const c = contactById(v.contact_id)
@@ -533,7 +533,7 @@ function todayView() {
       stat(due.length, 'Due today'), stat(overdue.length, 'Overdue'), stat(week.length, 'Next 7 days'), stat(active.length, 'Active deals', () => go('pipeline'))),
     dueIds.length ? el('div', { class: 'actions', style: 'margin-top:14px' },
       el('button', { class: 'btn primary', onclick: () => startQueue(dueIds, dueIds.find(id => !QUEUE.done.has(id)) || dueIds[0]) }, `Start calling (${dueIds.length})`),
-      el('button', { class: 'btn listen-btn', title: 'Full-screen Call Mode: listens to your side and fills in the outcome and tags', onclick: () => { const id = dueIds.find(id => !QUEUE.done.has(id)) || dueIds[0]; startQueue(dueIds, id); openListen(contactById(id)) } }, `Call Mode (${dueIds.length})`)) : null,
+      el('button', { class: 'btn listen-btn', title: 'Full-screen Call Mode: listens to your side and fills in the outcome and tags', onclick: () => { const id = dueIds.find(id => !QUEUE.done.has(id)) || dueIds[0]; startQueue(dueIds, id); openListen(contactById(id), { dial: true }) } }, `Start call block (${dueIds.length})`)) : null,
     overdue.length ? block('Overdue', overdue, '', dueIds) : null,
     block('Today', due, 'Nothing scheduled for today.', dueIds),
     block('Next 7 days', week, 'Nothing in the next week.', weekIds),
@@ -1268,7 +1268,7 @@ function refreshDrawer(fresh) {
 const markDirty = e => { e.target.dataset.dirty = '1' }
 
 // Clicking any contact's phone number: the link dials (Webex/phone) and Call Mode opens and starts listening
-const callListen = c => e => { e.stopPropagation(); setTimeout(() => openListen(c, { listen: true }), 30) }
+const callListen = c => e => { e.stopPropagation(); setTimeout(() => { openListen(c, { listen: true }); LISTEN.dialedAt = Date.now(); LISTEN.away = false }, 30) }
 
 /* ---------- Logging calls ---------- */
 async function logCall(c, { note, talked, priority, next, nextTime, nextNote, meeting, propertyId, phoneStatus, tags, outcome, transcript }) {
@@ -1373,6 +1373,7 @@ function primaryProp(c) { return propsFor(c.id).find(p => p.stage !== 'Dead') }
 function mapLink(p) { const q = [p.address, p.city, 'FL'].filter(Boolean).join(', '); return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q) }
 
 function paintCall(node, c) {
+  LISTEN.view = 'live'
   const calling = callingFor(c), num = calling?.phone || c.phone, tel = telHref(num), p = primaryProp(c)
   const last = convosFor(c.id).find(v => !isText(v.notes))
   const clock = el('span', { class: 'lclock', text: 'Ready' })
@@ -1423,7 +1424,8 @@ function paintCall(node, c) {
   }
   startBtn.onclick = begin
   // Dial through Webex (or the phone app), then start listening once the call app has opened
-  LISTEN.dial = tel ? () => { location.href = tel; setTimeout(() => { if (!LISTEN.on) begin() }, 1200) } : null
+  LISTEN.dial = tel ? () => { LISTEN.dialedAt = Date.now(); LISTEN.away = false; location.href = tel; setTimeout(() => { if (!LISTEN.on) begin() }, 1200) } : null
+  LISTEN.review = () => { if (LISTEN.interim) { LISTEN.finals.push(LISTEN.interim); LISTEN.interim = '' } stopRec(); paintReview(node, c) }
   LISTEN.startSoon = () => setTimeout(() => { if (!LISTEN.on && LISTEN.c === c) begin() }, 1200)
   reviewBtn.onclick = () => {
     if (LISTEN.interim) { LISTEN.finals.push(LISTEN.interim); LISTEN.interim = '' }
@@ -1447,7 +1449,7 @@ function paintCall(node, c) {
           el('span', { text: `${c.priority || 'C'} · ${c.contact_type || 'Seller'}` }),
           last ? el('span', { text: 'Last: ' + fmt(last.talked_on) + ' — ' + String(last.notes || '').slice(0, 90) }) : el('span', { text: 'First conversation' })),
         el('div', { class: 'ltip', text: 'Say “a strategic analysis of the building,” not BOV or proposal.' }),
-        tel ? el('a', { class: 'lcall', href: tel, onclick: () => { setTimeout(() => { if (!LISTEN.on) begin() }, 1200) } }, el('span', { text: 'Call' }), el('b', { text: num })) : el('div', { class: 'muted', text: 'No phone number on this contact' }),
+        tel ? el('a', { class: 'lcall', href: tel, onclick: () => { LISTEN.dialedAt = Date.now(); LISTEN.away = false; setTimeout(() => { if (!LISTEN.on) begin() }, 1200) } }, el('span', { text: 'Call' }), el('b', { text: num })) : el('div', { class: 'muted', text: 'No phone number on this contact' }),
         el('div', { class: 'lactions' }, startBtn, reviewBtn)),
       el('section', { class: 'lright' },
         el('div', { class: 'lwave', 'aria-hidden': 'true' }, Array.from({ length: 28 }, (_, i) => el('i', { style: `animation-delay:-${(i * .13 % 1.1).toFixed(2)}s` }))),
@@ -1465,6 +1467,7 @@ function outcomeNote(outcome, body, when) {
 }
 
 function paintReview(node, c) {
+  LISTEN.view = 'review'; LISTEN.dialedAt = 0
   const T = today()
   const r = parseCall(LISTEN.finals, { priority: c.priority || 'C' })
   const st = { outcome: r.outcome, tags: new Set(r.tags), noteEdited: false }
@@ -1524,7 +1527,7 @@ function paintReview(node, c) {
         tags, outcome: o, transcript: keep.checked && transcript ? transcript : null })
       toast(`${o} saved for ${c.name}` + (o !== 'Wrong number' && nextDate.value ? ' · next ' + fmt(nextDate.value, { weekday: 'short', month: 'short', day: 'numeric' }) : ''))
       render({ soft: true })
-      if (queueNext) { QUEUE.done.add(c.id); DRAWER.id = queueNext.id; refreshDrawer(true); openListen(queueNext) }
+      if (queueNext) { QUEUE.done.add(c.id); DRAWER.id = queueNext.id; refreshDrawer(true); openListen(queueNext, { dial: true }) }
       else { closeListen(); if (DRAWER.kind === 'contact') refreshDrawer(true) }
     } catch (x) { err.textContent = 'Couldn’t save: ' + (x.message || x); save.disabled = false }
   }
@@ -2209,6 +2212,7 @@ function prospectsView() {
     el('div', { class: 'head' },
       el('div', null, el('h1', { text: 'Prospects' }), el('p', { class: 'muted', text: totalAll ? `${totalAll.toLocaleString()} buildings · ${toCallAll.toLocaleString()} with owners still to call` : 'Buildings whose owners you haven’t talked to yet' })),
       el('div', { class: 'actions' },
+        el('button', { class: 'btn primary blockstart', title: 'Auto-dial through this list: dials, asks the outcome when you come back from the call, then dials the next number', onclick: () => BLOCK.on ? endBlock() : startBlock() }, BLOCK.on ? 'End call block' : 'Start call block'),
         el('button', { class: 'btn', onclick: exportSkipTrace }, 'Skip-trace list'),
         el('button', { class: 'btn', onclick: () => openProspectForm() }, '+ Prospect'),
         el('button', { class: 'btn primary', onclick: openImport }, 'Import CSV'))),
@@ -2298,6 +2302,178 @@ async function openBuilding(id, { back } = {}) {
 }
 const bPeople = b => (b.prospect_building_people || []).filter(x => x.prospects).map(x => ({ ...x.prospects, role: x.role, verified: x.verified }))
 const VER_ORDER = { 'LLC manager': 0, 'County owner': 1, Unverified: 2, 'Not on LLC/county': 3 }
+/* ---------- Listening on Prospects calls: your side becomes the attempt's note ---------- */
+const PL = { rec: null, on: false, finals: [], interim: '', ph: null, pill: null, timer: null }
+const plText = () => [...PL.finals, PL.interim].filter(Boolean)
+function plSummary() {
+  const segs = plText(); if (!segs.length) return ''
+  const r = parseCall(segs)
+  const said = segs.join('. ').replace(/\s+/g, ' ').trim()
+  return (r.body && r.body.length > 40 ? r.body : said.charAt(0).toUpperCase() + said.slice(1)).slice(0, 600)
+}
+function plPaint() {
+  if (!PL.on) { PL.pill?.remove(); PL.pill = null; return }
+  if (!PL.pill) { PL.pill = el('div', { class: 'plpill' }); document.body.append(PL.pill) }
+  const words = plText().join(' ').split(/\s+/).filter(Boolean).length
+  PL.pill.replaceChildren(el('i'), el('span', { text: `Listening · your mic${words ? ' · ' + words + ' words' : ''}` }), el('button', { class: 'btn small ghost', onclick: () => plStop() }, 'Stop'))
+}
+function plFill() {
+  const n = BCTX.note; if (!n || n.dataset.typed) return
+  n.value = plSummary()
+}
+function plStart(ph) {
+  if (!SpeechRec) return
+  plStop(); PL.finals = []; PL.interim = ''; PL.ph = ph?.id ?? null
+  const rec = new SpeechRec(); rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true
+  rec.onresult = e => {
+    let interim = ''
+    for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0].transcript.trim(); if (e.results[i].isFinal) { if (t) PL.finals.push(t) } else interim += ' ' + t }
+    PL.interim = interim.trim(); plFill(); plPaint()
+  }
+  rec.onerror = e => { if (e.error === 'not-allowed') { toast('Mic blocked — allow the microphone for this site to get call notes'); plStop() } }
+  rec.onend = () => { if (PL.on && PL.rec === rec) { try { rec.start() } catch { } } }
+  PL.rec = rec; PL.on = true
+  try { rec.start() } catch { }
+  plPaint()
+}
+function plStop() {
+  PL.on = false; try { PL.rec?.stop() } catch { }
+  PL.rec = null; clearTimeout(PL.timer); plPaint()
+}
+// Start listening a moment after the dial so Webex opens first
+const plArm = ph => { clearTimeout(PL.timer); PL.armed = ph?.id ?? null; PL.timer = setTimeout(() => plStart(ph), 1200) }
+
+// Call Mode: leaving for Webex and coming back after hanging up opens the review screen
+window.addEventListener('blur', () => { if (LISTEN.node && LISTEN.view === 'live' && LISTEN.dialedAt) LISTEN.away = true })
+const callModeBack = () => { if (LISTEN.node && LISTEN.view === 'live' && LISTEN.away && document.visibilityState === 'visible' && Date.now() - LISTEN.dialedAt > 4000) { LISTEN.away = false; setTimeout(() => LISTEN.review?.(), 150) } }
+window.addEventListener('focus', callModeBack); document.addEventListener('visibilitychange', callModeBack)
+
+/* ---------- Call Block: an auto-dialing session through the Prospects list ----------
+   Dials a number, notices when you come back to the CRM after hanging up (the window regains focus),
+   asks for the outcome, logs it exactly like the outcome buttons, then counts down and dials the next number:
+   next owner on the building, then the next building in the list. Talking to someone pauses the block. */
+const BLOCK = { on: false, start: 0, dials: 0, talks: 0, cur: null, away: false, paused: false, cd: null, tick: null, bar: null, sheet: false }
+const fmtDur = ms => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${pad(s % 60)}` }
+function blockNextPhone() {
+  const b = BCTX.b; if (!b) return null
+  const people = bPeople(b).filter(r => ['New', 'Attempted'].includes(r.status))
+    .sort((x, y) => (VER_ORDER[x.verified] ?? 2) - (VER_ORDER[y.verified] ?? 2))
+  for (const r of people) {
+    const phs = [...(r.prospect_phones || [])].sort((a, c) => phoneRank(a.status) - phoneRank(c.status))
+    for (const ph of phs) if (!PHONE_BAD.includes(ph.status) && ph.status !== 'Do not call' && !calledToday(ph)) return { r, ph }
+  }
+  return null
+}
+function paintBlockBar(main, actions = []) {
+  if (!BLOCK.on) { BLOCK.bar?.remove(); BLOCK.bar = null; return }
+  if (!BLOCK.bar) { BLOCK.bar = el('div', { class: 'blockbar' }); document.body.append(BLOCK.bar) }
+  BLOCK.bar.replaceChildren(
+    el('div', { class: 'bb-stats' }, el('b', { text: 'Call block' }), el('span', { class: 'bb-clock', text: fmtDur(Date.now() - BLOCK.start) }),
+      el('span', { text: `${BLOCK.dials} dial${BLOCK.dials === 1 ? '' : 's'}` }), el('span', { text: `${BLOCK.talks} talked` })),
+    el('div', { class: 'bb-main' }, main),
+    el('div', { class: 'bb-acts' }, actions,
+      el('button', { class: 'btn small ghost', onclick: endBlock }, 'End')))
+}
+function startBlock() {
+  if (!P.rows.length) return toast('No buildings in this list to call')
+  Object.assign(BLOCK, { on: true, start: Date.now(), dials: 0, talks: 0, cur: null, away: false, paused: false })
+  clearInterval(BLOCK.tick); BLOCK.tick = setInterval(() => { const c = BLOCK.bar?.querySelector('.bb-clock'); if (c) c.textContent = fmtDur(Date.now() - BLOCK.start) }, 1000)
+  const startId = BCTX.id && document.querySelector('.drawer') && P.rows.some(x => x.id === BCTX.id) ? BCTX.id : P.rows[0].id
+  paintBlockBar('Starting…')
+  openBuilding(startId).then(() => blockQueue())
+}
+function endBlock() {
+  if (!BLOCK.on) return
+  const msg = `Call block done · ${BLOCK.dials} dials · ${BLOCK.talks} talked · ${fmtDur(Date.now() - BLOCK.start)}`
+  clearInterval(BLOCK.tick); clearInterval(BLOCK.cd); closeBlockSheet()
+  Object.assign(BLOCK, { on: false, cur: null, paused: false }); paintBlockBar(); toast(msg)
+}
+function pauseBlock() { BLOCK.paused = true; clearInterval(BLOCK.cd); paintBlockBar('Paused', [el('button', { class: 'btn small primary', onclick: resumeBlock }, 'Resume')]) }
+function resumeBlock() { BLOCK.paused = false; blockQueue() }
+// Find the next number (this card, else the next building) and dial it after a short countdown
+function blockQueue(tries = 0) {
+  if (!BLOCK.on || BLOCK.paused) return
+  const nx = blockNextPhone()
+  if (!nx) {
+    if (tries < 5) return setTimeout(() => blockQueue(tries + 1), 700) // the next building may still be loading
+    const i = P.rows.findIndex(x => x.id === BCTX.id), next = P.rows.slice(i + 1)[0]
+    if (!next) { endBlock(); return }
+    paintBlockBar('Next building…')
+    return openBuilding(next.id).then(() => blockQueue())
+  }
+  let n = 2
+  BLOCK.ready = nx
+  const tick = () => paintBlockBar(el('span', null, 'Next: ', el('b', { text: nx.r.owner_name }), ` · ${nx.ph.phone} · dialing in ${n}…`),
+    [el('button', { class: 'btn small primary', onclick: () => { clearInterval(BLOCK.cd); blockDial(nx) } }, 'Dial now'), el('button', { class: 'btn small', onclick: pauseBlock }, 'Pause')])
+  const waitForKey = () => paintBlockBar(el('span', null, 'Next: ', el('b', { text: nx.r.owner_name }), ` · ${nx.ph.phone} · press `, el('kbd', { text: 'Enter' }), ' to dial'),
+    [el('button', { class: 'btn small primary', onclick: () => blockDial(nx) }, 'Dial'), el('button', { class: 'btn small', onclick: pauseBlock }, 'Pause')])
+  tick(); clearInterval(BLOCK.cd)
+  BLOCK.cd = setInterval(() => {
+    n--; if (n > 0) return tick()
+    clearInterval(BLOCK.cd)
+    // Chrome only opens Webex shortly after a click — if that window has passed, wait for Enter / a click instead
+    if (navigator.userActivation && !navigator.userActivation.isActive) waitForKey(); else blockDial(nx)
+  }, 1000)
+}
+function blockDial(nx) {
+  if (!BLOCK.on) return
+  BLOCK.ready = null; clearInterval(BLOCK.cd)
+  BLOCK.cur = nx; BLOCK.dials++; BLOCK.away = false; BLOCK.dialedAt = Date.now()
+  document.querySelectorAll('.pphone.calling').forEach(n => n.classList.remove('calling'))
+  ;[...document.querySelectorAll('.drawer .pphone a.tel')].find(a => a.getAttribute('href') === telHref(nx.ph.phone))?.closest('.pphone')?.classList.add('calling')
+  location.href = telHref(nx.ph.phone)
+  plArm(nx.ph)
+  paintBlockBar(el('span', null, 'On call: ', el('b', { text: nx.r.owner_name }), ` · ${nx.ph.phone}`),
+    [el('button', { class: 'btn small primary', onclick: blockOutcome }, 'Hung up'), el('button', { class: 'btn small', onclick: pauseBlock }, 'Pause')])
+}
+// Coming back to the CRM after the call = hung up
+window.addEventListener('blur', () => { if (BLOCK.on && BLOCK.cur && !BLOCK.sheet) BLOCK.away = true })
+const backFromCall = () => { if (BLOCK.on && BLOCK.cur && BLOCK.away && !BLOCK.sheet && document.visibilityState === 'visible') { BLOCK.away = false; setTimeout(blockOutcome, 150) } }
+window.addEventListener('focus', backFromCall)
+document.addEventListener('visibilitychange', backFromCall)
+const BLOCK_OUTCOMES = [
+  ['No answer', 'No answer', 'No answer'], ['Left VM', 'Left voicemail', 'Voicemail'], ['Owner VM', 'Left voicemail — owner’s number confirmed', 'Owner VM'],
+  ['Wrong #', 'Wrong number', 'Wrong number'], ['Disconnected', 'Disconnected', 'Disconnected'], ['DNC', 'Asked not to be called', 'Do not call'],
+]
+function closeBlockSheet() { document.querySelector('.blocksheet')?.remove(); BLOCK.sheet = false }
+function blockOutcome() {
+  const cur = BLOCK.cur; if (!BLOCK.on || !cur || BLOCK.sheet) return
+  BLOCK.sheet = true
+  const { r, ph } = cur
+  const note = el('textarea', { class: 'bs-note', rows: 2, placeholder: 'Optional note — fills in from what you said on the call' })
+  note.value = (BCTX.note && BCTX.note.value.trim()) || (PL.ph === ph.id ? plSummary() : '')
+  const pick = async (outcome, status) => {
+    closeBlockSheet(); BLOCK.cur = null
+    paintBlockBar(`Logging ${outcome.toLowerCase()}…`)
+    await recordAttempt(r, ph, outcome, status, note.value.trim())
+    blockQueue()
+  }
+  const talked = fn => () => { closeBlockSheet(); BLOCK.cur = null; BLOCK.talks++; pauseBlock(); fn() }
+  const btns = BLOCK_OUTCOMES.map(([label, outcome, status], i) => el('button', { class: 'bs-btn', onclick: () => pick(outcome, status) }, el('kbd', { text: i + 1 }), label))
+  const sheet = el('div', { class: 'blocksheet' },
+    el('div', { class: 'bs-card' },
+      el('div', { class: 'bs-head' }, el('div', null, el('div', { class: 'eyebrow', text: 'How did it go?' }), el('h3', { text: r.owner_name }), el('div', { class: 'muted', text: `${ph.phone} · ${fmtDur(Date.now() - (BLOCK.dialedAt || Date.now()))} away` }))),
+      el('div', { class: 'bs-grid' }, btns),
+      el('div', { class: 'bs-talk' },
+        el('button', { class: 'bs-btn talk', onclick: talked(() => openSpoke(r, ph)) }, el('kbd', { text: '7' }), 'Spoke (note)'),
+        el('button', { class: 'bs-btn talk', onclick: talked(() => openConvert(r, ph)) }, el('kbd', { text: '8' }), 'Talked ✓ → contact'),
+        el('button', { class: 'bs-btn talk', onclick: talked(() => openConvert(r, ph, { meeting: true })) }, el('kbd', { text: '9' }), 'Meeting set')),
+      note,
+      el('div', { class: 'bs-foot' },
+        el('button', { class: 'btn small', onclick: () => { closeBlockSheet(); BLOCK.dials--; blockDial(cur) } }, 'Redial'),
+        el('button', { class: 'btn small', onclick: () => { closeBlockSheet(); BLOCK.cur = null; pauseBlock() } }, 'Pause block'),
+        el('span', { class: 'muted', text: 'Talking to someone pauses the block — hit Resume when you’re done.' }))))
+  sheet.addEventListener('keydown', e => e.stopPropagation())
+  document.body.append(sheet)
+  note.addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur() })
+  setTimeout(() => sheet.querySelector('.bs-btn')?.focus(), 30)
+}
+document.addEventListener('keydown', e => {
+  if (BLOCK.on && BLOCK.ready && !BLOCK.sheet && e.key === 'Enter' && !e.target.closest?.('input,textarea')) { e.preventDefault(); blockDial(BLOCK.ready); return }
+  if (!BLOCK.sheet || e.target.closest?.('input,textarea')) return
+  const n = parseInt(e.key); if (!n) return
+  const b = document.querySelectorAll('.blocksheet .bs-btn')[n - 1]; if (b) { e.preventDefault(); b.click() }
+})
 function buildingDetail(b) {
   const all = bPeople(b)
   // Hidden here: removed people, and anyone verified on another building but not on this one's LLC/county records
@@ -2308,7 +2484,8 @@ function buildingDetail(b) {
   const people = all.filter(r => r.status !== 'Removed' && !offHere(r)).sort((x, y) => (x.status === 'Converted' ? -1 : 0) - (y.status === 'Converted' ? -1 : 0) || (hasLive(x) ? 0 : 1) - (hasLive(y) ? 0 : 1) || (doneToday(x) ? 1 : 0) - (doneToday(y) ? 1 : 0) || (VER_ORDER[x.verified] ?? 2) - (VER_ORDER[y.verified] ?? 2) || (x.own_rank ?? 2) - (y.own_rank ?? 2) || String(x.owner_name).localeCompare(String(y.owner_name)))
   const removed = all.filter(r => r.status === 'Removed' || offHere(r))
   const addr = [b.address, b.city, 'FL', b.zip].filter(Boolean).join(', ')
-  const notes = el('textarea', { rows: 2, placeholder: 'Optional note for this attempt' })
+  const notes = el('textarea', { rows: 2, placeholder: 'Optional note for this attempt — fills in from what you say on the call', oninput: e => { e.target.dataset.typed = '1' } })
+  if (PL.on || PL.finals.length) setTimeout(plFill, 0)
   BCTX.note = notes
   const calls = all.flatMap(r => (r.prospect_calls || []).map(c => ({ ...c, who: r.owner_name }))).sort((a, c) => String(c.called_at).localeCompare(String(a.called_at)))
   const ents = Array.isArray(b.entity_people) ? b.entity_people : []
@@ -2415,7 +2592,7 @@ function personBlock(r, b, notes) {
     const lastNote = (r.prospect_calls || []).filter(c => c.phone_id === ph.id && c.notes).sort((a, c) => String(c.called_at).localeCompare(String(a.called_at)))[0]
     return el('div', { class: 'pphone' + (PHONE_BAD.includes(ph.status) ? ' dead' : '') },
       el('div', { class: 'pp-top' },
-        el('a', { class: 'tel', href: telHref(ph.phone), text: ph.phone }),
+        el('a', { class: 'tel', href: telHref(ph.phone), onclick: () => plArm(ph), text: ph.phone }),
         ph.phone_type ? el('span', { class: 'muted', text: ph.phone_type }) : null,
         el('span', { class: 'ptag ' + slug(ph.status), text: ph.status }),
         ph.attempts ? el('span', { class: 'muted', style: 'font-size:12px', text: `${ph.attempts}×${ph.last_called_at ? ' · last ' + fmt(ph.last_called_at.slice(0, 10)) : ''}` }) : null),
@@ -2474,6 +2651,8 @@ function personBlock(r, b, notes) {
 }
 
 async function recordAttempt(r, ph, outcome, phoneStatus, note) {
+  if (!note && PL.ph === ph.id) note = plSummary()
+  if (PL.ph === ph.id || PL.armed === ph.id) { plStop(); PL.finals = []; PL.interim = ''; PL.ph = null; PL.armed = null }
   const now = nowIso(), T = today()
   const phones = (r.prospect_phones || []).map(x => x.id === ph.id ? { ...x, status: phoneStatus, last_called_at: now } : x)
   const liveLeft = phones.filter(x => !PHONE_BAD.includes(x.status))

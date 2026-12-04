@@ -1050,3 +1050,29 @@ body { background: #050d1f; }
 .lsaid.small { font-size: 17px; max-height: 26vh; }
 .review-side textarea { min-height: 96px; }
 .drawer.still, .scrim.still { animation: none !important; }
+
+/* ---------- Call Block ---------- */
+.blockbar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 4500; display: flex; align-items: center; gap: 18px; padding: 10px 12px 10px 20px;
+  max-width: min(980px, calc(100vw - 24px)); border-radius: 999px; background: rgba(7,20,42,.92); border: 1px solid rgba(217,179,108,.45); backdrop-filter: var(--glass);
+  box-shadow: 0 18px 50px rgba(0,0,0,.45), 0 0 30px rgba(217,179,108,.15); color: var(--ink); animation: up .3s ease-out; }
+.bb-stats { display: flex; gap: 12px; align-items: baseline; white-space: nowrap; font-size: 12.5px; color: var(--muted); }
+.bb-stats b { color: var(--gold-ink); font-size: 11px; letter-spacing: .16em; text-transform: uppercase; }
+.bb-clock { font-variant-numeric: tabular-nums; color: var(--ink); }
+.bb-main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.bb-acts { display: flex; gap: 6px; }
+.pphone.calling { border-color: rgba(217,179,108,.7) !important; box-shadow: 0 0 0 3px rgba(217,179,108,.18); }
+.blocksheet { position: fixed; inset: 0; z-index: 4600; display: grid; place-items: center; background: rgba(3,10,24,.45); backdrop-filter: blur(4px); animation: fadein .2s; }
+.bs-card { width: min(620px, calc(100vw - 24px)); background: rgba(7,20,42,.94); border: 1px solid var(--line); border-radius: 24px; padding: 24px 26px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 30px 80px rgba(0,0,0,.5); animation: up .3s ease-out; }
+.bs-head h3 { margin: 2px 0; font-family: var(--serif); font-weight: 400; font-size: 32px; }
+.bs-grid, .bs-talk { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.bs-btn { display: flex; align-items: center; gap: 10px; padding: 14px 14px; border-radius: 14px; border: 1px solid var(--line); background: rgba(255,255,255,.05); color: var(--ink); font: inherit; font-size: 14.5px; cursor: pointer; transition: transform .15s, border-color .15s, background .15s; text-align: left; }
+.bs-btn:hover, .bs-btn:focus { outline: none; border-color: rgba(120,190,255,.6); background: rgba(90,180,255,.14); transform: translateY(-1px); }
+.bs-btn kbd { font-family: inherit; font-size: 11px; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; background: rgba(255,255,255,.08); color: var(--muted); flex: none; }
+.bs-btn.talk { border-color: rgba(217,179,108,.45); }
+.bs-btn.talk:hover { background: rgba(217,179,108,.14); border-color: rgba(217,179,108,.8); }
+.bs-note { border: 1px solid var(--line); background: rgba(255,255,255,.05); color: var(--ink); border-radius: 12px; padding: 10px 12px; font: inherit; }
+.bs-foot { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12.5px; }
+@media (max-width: 700px) { .bs-grid, .bs-talk { grid-template-columns: 1fr 1fr; } .bb-stats span:not(.bb-clock) { display: none; } }
+.plpill { position: fixed; left: 18px; bottom: 18px; z-index: 4550; display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 14px; border-radius: 999px; background: rgba(7,20,42,.92); border: 1px solid rgba(255,123,107,.45); color: var(--ink); font-size: 12.5px; backdrop-filter: var(--glass); box-shadow: 0 10px 30px rgba(0,0,0,.4); }
+.plpill i { width: 8px; height: 8px; border-radius: 50%; background: #d9694f; animation: ping 1.6s infinite; }
+.bs-note { resize: vertical; min-height: 54px; }
