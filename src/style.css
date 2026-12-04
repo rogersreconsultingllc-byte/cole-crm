@@ -1049,3 +1049,4 @@ body { background: #050d1f; }
 .review-side .lactions { margin-top: 2px; }
 .lsaid.small { font-size: 17px; max-height: 26vh; }
 .review-side textarea { min-height: 96px; }
+.drawer.still, .scrim.still { animation: none !important; }

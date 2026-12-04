@@ -400,8 +400,10 @@ const ICONS = {
 }
 const ico = k => { const n = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); n.setAttribute('viewBox', '0 0 24 24'); n.setAttribute('class', 'ico'); n.setAttribute('aria-hidden', 'true'); n.innerHTML = ICONS[k] || ''; return n }
 
+let RENDERED_TAB = null
 function render({ soft } = {}) {
   const app = document.getElementById('app')
+  const enter = !soft && S.tab !== RENDERED_TAB; RENDERED_TAB = S.tab
   const due = dueCount()
   const L = layout()
   document.body.classList.toggle('layout-side', L === 'side')
@@ -435,7 +437,7 @@ function render({ soft } = {}) {
         el('div', { class: 'side-row' }, el('span', { class: 'muted', text: 'Calls open in' }), callBtn()),
         el('div', { class: 'side-row' }, el('span', { class: 'muted', text: 'Layout' }), el('button', { class: 'btn small ghost', title: 'Switch back to the original top-tab layout', onclick: () => setLayout('classic') }, 'Classic')),
         el('button', { class: 'btn small ghost signout', onclick: () => sb.auth.signOut() }, 'Sign out')))
-    const main = el('main', { class: (S.tab === 'map' ? 'full' : S.tab === 'pipeline' && S.pipeMode === 'board' ? 'wide' : '') + (soft ? '' : ' enter') })
+    const main = el('main', { class: (S.tab === 'map' ? 'full' : S.tab === 'pipeline' && S.pipeMode === 'board' ? 'wide' : '') + (enter ? ' enter' : '') })
     return finishRender({ soft, app, top, main, wrap: m => el('div', { class: 'shell' }, side, el('div', { class: 'content' }, top, m)) })
   }
   top = el('header', { class: 'top' },
@@ -450,7 +452,7 @@ function render({ soft } = {}) {
         el('button', { class: 'btn small ghost signout', onclick: () => sb.auth.signOut() }, 'Sign out'))),
     el('nav', { class: 'tabs' }, TABS.map(([k, label]) => el('button', { class: S.tab === k ? 'on' : '', onclick: () => go(k) }, label,
       k === 'today' && due ? el('span', { class: 'count', text: due }) : null))))
-  const main = el('main', { class: (S.tab === 'map' ? 'full' : S.tab === 'pipeline' && S.pipeMode === 'board' ? 'wide' : '') + (soft ? '' : ' enter') })
+  const main = el('main', { class: (S.tab === 'map' ? 'full' : S.tab === 'pipeline' && S.pipeMode === 'board' ? 'wide' : '') + (enter ? ' enter' : '') })
   return finishRender({ soft, app, top, main, wrap: null })
 }
 function finishRender({ soft, app, top, main, wrap }) {
@@ -464,7 +466,7 @@ function finishRender({ soft, app, top, main, wrap }) {
   main.append(view())
   if (wrap) app.replaceChildren(wrap(main)); else app.replaceChildren(top, main)
   document.documentElement.style.setProperty('--top-h', top.offsetHeight + 'px')
-  if (!soft) countUp(main)
+  if (main.classList.contains('enter')) countUp(main)
   paintLive()
   if (soft) { window.scrollTo(0, scrollY); const b = document.querySelector('.board'); if (b && boardScroll) b.scrollLeft = boardScroll; const sn = document.querySelector('.side-nav'); if (sn && sideScroll) sn.scrollTop = sideScroll }
   if (focused) { const n = document.querySelector(`[data-keep="${focused}"]`); if (n) { n.focus(); try { n.setSelectionRange(caret, caret) } catch { } } }
@@ -1208,9 +1210,15 @@ async function locateMissing() {
 const DRAWER = { kind: null, id: null }
 function closeDrawer() { DRAWER.kind = null; DRAWER.id = null; document.querySelectorAll('.scrim,.drawer').forEach(n => n.remove()) }
 function showDrawer(content) {
+  // Re-showing a drawer that's already open (e.g. after tapping VM / No answer) swaps it in place:
+  // no slide-in replay, and the same card keeps its scroll position
+  const old = document.querySelector('.drawer')
+  const key = DRAWER.kind ? DRAWER.kind + ':' + DRAWER.id : 'b:' + (BCTX.id ?? '')
+  const keep = old && old.dataset.key === key ? old.scrollTop : 0
   document.querySelectorAll('.scrim,.drawer').forEach(n => n.remove())
-  const d = el('aside', { class: 'drawer' }, el('button', { class: 'btn small x', onclick: closeDrawer }, 'Close'), content)
-  document.body.append(el('div', { class: 'scrim', onclick: closeDrawer }), d)
+  const d = el('aside', { class: 'drawer' + (old ? ' still' : ''), 'data-key': key }, el('button', { class: 'btn small x', onclick: closeDrawer }, 'Close'), content)
+  document.body.append(el('div', { class: 'scrim' + (old ? ' still' : ''), onclick: closeDrawer }), d)
+  if (keep) d.scrollTop = keep
   return d
 }
 document.addEventListener('keydown', e => {
@@ -3799,4 +3807,4 @@ function openHolidayPicker() {
 boot()
 
 // Dev-only hook for testing Call Mode without signing in (removed from production builds)
-if (import.meta.env.DEV) window.__cm = { openListen, paintReview, LISTEN, S, BT, bestTimesSection, render, openContact, KPI }
+if (import.meta.env.DEV) window.__cm = { openListen, paintReview, LISTEN, S, BT, bestTimesSection, render, openContact, KPI, buildingDetail, showDrawer, BCTX }
