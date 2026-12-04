@@ -379,7 +379,7 @@ window.addEventListener('appinstalled', () => { INSTALL.prompt = null; toast('Co
 async function installApp() { const p = INSTALL.prompt; if (!p) return; p.prompt(); try { await p.userChoice } catch { } INSTALL.prompt = null; render({ soft: true }) }
 
 /* ---------- Shell ---------- */
-const TABS = [['today', 'Today'], ['contacts', 'Contacts'], ['prospects', 'Prospects'], ['pipeline', 'Pipeline'], ['map', 'Map'], ['calendar', 'Calendar'], ['buyers', 'Buyers'], ['meetings', 'Meetings'], ['notes', 'Notes'], ['holiday', 'Holiday notes'], ['kpis', 'KPIs']]
+const TABS = [['today', 'Today'], ['contacts', 'Contacts'], ['prospects', 'Prospects'], ['pipeline', 'Pipeline'], ['map', 'Map'], ['calendar', 'Calendar'], ['buyers', 'Buyers'], ['meetings', 'Meetings'], ['notes', 'Notes'], ['holiday', 'Holiday notes'], ['kpis', 'KPIs'], ['caps', 'Cap Rates']]
 function dueCount() { const T = ymd(today()); return S.contacts.filter(c => c.next_follow_up && c.next_follow_up <= T).length }
 
 // Layout: 'side' (sidebar, default) or 'classic' (original top tabs) — switchable in the app
@@ -397,6 +397,7 @@ const ICONS = {
   notes: '<path d="M6 3.5h9l4 4v13H6z"/><path d="M15 3.5v4h4M9 12h7M9 15.5h7"/>',
   holiday: '<rect x="3.5" y="9" width="17" height="11.5" rx="1.5"/><path d="M12 9v11.5M3.5 13h17M12 9c-1.5-3.5-5.5-4-5.5-1.5S10 9 12 9zm0 0c1.5-3.5 5.5-4 5.5-1.5S14 9 12 9z"/>',
   kpis: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  caps: '<path d="M19 5L5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>',
 }
 const ico = k => { const n = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); n.setAttribute('viewBox', '0 0 24 24'); n.setAttribute('class', 'ico'); n.setAttribute('aria-hidden', 'true'); n.innerHTML = ICONS[k] || ''; return n }
 
@@ -456,7 +457,7 @@ function render({ soft } = {}) {
   return finishRender({ soft, app, top, main, wrap: null })
 }
 function finishRender({ soft, app, top, main, wrap }) {
-  const view = { today: todayView, contacts: contactsView, prospects: prospectsView, pipeline: pipelineView, calendar: calendarView, map: mapView, buyers: buyersView, meetings: meetingsView, notes: notesView, holiday: holidayView, kpis: kpiView }[S.tab] || todayView
+  const view = { today: todayView, contacts: contactsView, prospects: prospectsView, pipeline: pipelineView, calendar: calendarView, map: mapView, buyers: buyersView, meetings: meetingsView, notes: notesView, holiday: holidayView, kpis: kpiView, caps: capView }[S.tab] || todayView
   const active = document.activeElement
   const focused = soft && active && active.dataset && active.dataset.keep
   const caret = focused ? active.selectionStart : null
@@ -3983,7 +3984,241 @@ function openHolidayPicker() {
   paint()
 }
 
+/* ---------- Cap Rates: market analysis by county, submarket, type, size ---------- */
+// Comps live in cap_comps (public listings/sales now, CoStar exports later). Pro forma caps are left out of the stats unless switched on.
+const CAP = { rows: null, bench: [], loading: false, county: 'all', type: 'all', size: 'all', status: 'all', src: 'all', pf: false, group: 'county', sort: 'cap', dir: 1 }
+const CAP_COUNTIES = ['Sarasota', 'Manatee', 'Pinellas', 'Hillsborough', 'Lee', 'Charlotte']
+const CAP_SIZES = [['lt5', 'Under 5K SF', 0, 5000], ['5to10', '5–10K SF', 5000, 10000], ['10to25', '10–25K SF', 10000, 25000], ['25p', '25K+ SF', 25000, Infinity]]
+const capSize = sf => sf == null ? null : (CAP_SIZES.find(([, , lo, hi]) => sf >= lo && sf < hi) || [])[0]
+const capSizeLabel = k => (CAP_SIZES.find(s => s[0] === k) || [, 'Size unknown'])[1]
+const capPct = v => v == null ? '—' : Number(v).toFixed(2).replace(/0$/, '') + '%'
+const median = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2 }
+async function loadCap(force) {
+  if (CAP.loading || (CAP.rows && !force)) return
+  CAP.loading = true
+  const [c, b] = await Promise.all([
+    sb.from('cap_comps').select('*').order('county').order('submarket'),
+    sb.from('cap_benchmarks').select('*').order('market').order('period_end', { ascending: false })])
+  CAP.loading = false
+  if (c.error) { toast(c.error.message); CAP.rows = []; } else CAP.rows = c.data
+  CAP.bench = b.data || []
+  if (S.tab === 'caps') render({ soft: true })
+}
+function capFiltered() {
+  return (CAP.rows || []).filter(r =>
+    (CAP.county === 'all' || r.county === CAP.county) &&
+    (CAP.type === 'all' || r.property_type === CAP.type) &&
+    (CAP.size === 'all' || capSize(r.building_sf == null ? null : +r.building_sf) === CAP.size) &&
+    (CAP.status === 'all' || r.status === CAP.status) &&
+    (CAP.src === 'all' || r.data_source === CAP.src))
+}
+const capCounted = rows => rows.filter(r => r.cap_rate != null && (CAP.pf || r.cap_basis !== 'Pro forma'))
+function capStats(rows) {
+  const caps = capCounted(rows).map(r => +r.cap_rate), psf = rows.map(r => r.price_psf).filter(v => v != null).map(Number)
+  return { n: caps.length, med: median(caps), avg: caps.length ? caps.reduce((a, b) => a + b, 0) / caps.length : null, min: caps.length ? Math.min(...caps) : null, max: caps.length ? Math.max(...caps) : null, psf: median(psf), caps }
+}
+function capView() {
+  loadCap()
+  if (!CAP.rows) return el('div', { class: 'card empty', text: 'Loading cap rates…' })
+  const rows = capFiltered(), st = capStats(rows)
+  const sel = (key, opts, label) => el('label', { class: 'cap-f' }, el('span', { text: label }),
+    el('select', { onchange: e => { CAP[key] = e.target.value; render({ soft: true }) } }, opts.map(([v, t]) => el('option', { value: v, text: t, selected: CAP[key] === v }))))
+  const counties = [...new Set([...CAP_COUNTIES, ...CAP.rows.map(r => r.county)])]
+  const filters = el('div', { class: 'cap-filters' },
+    sel('county', [['all', 'All counties'], ...counties.map(c => [c, c])], 'County'),
+    sel('type', [['all', 'Office + medical'], ['Office', 'Office'], ['Medical office', 'Medical office']], 'Type'),
+    sel('size', [['all', 'Any size'], ...CAP_SIZES.map(([k, t]) => [k, t])], 'Size'),
+    sel('status', [['all', 'Asking + sold'], ['Asking', 'Asking (listings)'], ['Sold', 'Sold (closed)']], 'Status'),
+    sel('src', [['all', 'Public + CoStar'], ['Public', 'Public'], ['CoStar', 'CoStar']], 'Data'),
+    el('label', { class: 'cap-pf' }, el('input', { type: 'checkbox', checked: CAP.pf, onchange: e => { CAP.pf = e.target.checked; render({ soft: true }) } }), el('span', { text: 'Count pro forma caps' })))
+  const tiles = el('div', { class: 'stats' },
+    el('div', { class: 'stat card' }, el('b', { text: capPct(st.med) }), el('span', { text: 'Median cap' })),
+    el('div', { class: 'stat card' }, el('b', { text: st.n ? `${capPct(st.min)} – ${capPct(st.max)}` : '—', style: 'font-size:30px' }), el('span', { text: 'Range' })),
+    el('div', { class: 'stat card' }, el('b', { text: st.psf == null ? '—' : '$' + Math.round(st.psf) }), el('span', { text: 'Median $ / SF' })),
+    el('div', { class: 'stat card' }, el('b', { text: st.n }), el('span', { text: 'Comps with a cap' })))
+  return el('div', null,
+    el('div', { class: 'head' },
+      el('div', null, el('h1', { text: 'Cap Rates' }), el('p', { class: 'muted', text: `${CAP.rows.length} comps · office & medical office · ${CAP_COUNTIES.join(', ')}` })),
+      el('div', { class: 'actions' },
+        el('button', { class: 'btn small', onclick: openCapImport }, 'Import CoStar CSV'),
+        el('button', { class: 'btn small primary', onclick: () => openCapForm() }, '+ Add comp'))),
+    filters, tiles,
+    capSegments(rows),
+    capMatrix(rows),
+    capBenchCard(),
+    capTable(rows),
+    el('p', { class: 'muted cap-note', text: 'Asking caps come from active listings and usually run lower than where deals close; the broker surveys above are closer to closed-deal averages. Pro forma caps (vacant or value-add buildings) are left out of every number unless you switch them on. Click any row to edit it.' }))
+}
+function capSegments(rows) {
+  const key = { county: r => r.county, submarket: r => r.submarket || r.city || '—', type: r => r.property_type, size: r => capSizeLabel(capSize(r.building_sf == null ? null : +r.building_sf)) }[CAP.group]
+  const groups = new Map(); for (const r of rows) { const k = key(r); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r) }
+  const segs = [...groups].map(([k, rs]) => ({ k, rs, ...capStats(rs) })).filter(s => s.n).sort((a, b) => a.med - b.med)
+  const all = segs.flatMap(s => s.caps), lo = Math.floor(Math.min(4, ...all)), hi = Math.ceil(Math.max(9, ...all))
+  const x = v => ((v - lo) / (hi - lo) * 100).toFixed(2) + '%'
+  const ticks = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i)
+  const seg = el('div', { class: 'seg' }, [['county', 'County'], ['submarket', 'Submarket'], ['type', 'Type'], ['size', 'Size']].map(([k, t]) =>
+    el('button', { class: CAP.group === k ? 'on' : '', onclick: () => { CAP.group = k; render({ soft: true }) } }, t)))
+  return el('div', null,
+    el('div', { class: 'section-title cap-sec' }, el('span', { text: 'Where caps sit' }), seg),
+    el('div', { class: 'card cap-range' },
+      segs.length ? [
+        el('div', { class: 'cr-row cr-axis' }, el('div'), el('div', { class: 'cr-track' }, ticks.map(t => el('i', { style: `left:${x(t)}`, text: t + '%' }))), el('div'), el('div')),
+        ...segs.map(s => el('div', { class: 'cr-row' },
+          el('div', { class: 'cr-label', text: s.k }),
+          el('div', { class: 'cr-track' },
+            ticks.map(t => el('b', { class: 'cr-grid', style: `left:${x(t)}` })),
+            el('span', { class: 'cr-span', style: `left:${x(s.min)};width:calc(${x(s.max)} - ${x(s.min)})` }),
+            s.caps.map(v => el('span', { class: 'cr-dot', style: `left:${x(v)}`, title: capPct(v) })),
+            el('span', { class: 'cr-med', style: `left:${x(s.med)}`, title: `${s.k}: median ${capPct(s.med)} · ${s.n} comp${s.n > 1 ? 's' : ''}` })),
+          el('div', { class: 'cr-val', text: capPct(s.med) }),
+          el('div', { class: 'cr-n muted', text: `${s.n} · ${s.psf == null ? '—' : '$' + Math.round(s.psf) + '/SF'}` }))),
+        el('div', { class: 'cr-legend muted' }, el('span', { class: 'lg-med' }), 'median', el('span', { class: 'lg-dot' }), 'each comp', el('span', { class: 'lg-span' }), 'low to high')]
+        : el('div', { class: 'empty', text: 'No comps with a cap rate match these filters.' })))
+}
+function capMatrix(rows) {
+  const counted = capCounted(rows)
+  const counties = [...new Set(counted.map(r => r.county))].sort((a, b) => CAP_COUNTIES.indexOf(a) - CAP_COUNTIES.indexOf(b))
+  if (!counties.length) return null
+  const cell = rs => { const c = rs.map(r => +r.cap_rate); return c.length ? el('td', { title: `${c.length} comp${c.length > 1 ? 's' : ''}: ${c.map(capPct).join(', ')}` }, el('b', { text: capPct(median(c)) }), el('small', { text: ` ${c.length}` })) : el('td', { class: 'muted', text: '—' }) }
+  const sizes = CAP_SIZES.map(s => s[0])
+  return el('div', null,
+    el('div', { class: 'section-title', text: 'Median cap by county and size' }),
+    el('div', { class: 'card', style: 'overflow-x:auto' }, el('table', { class: 'kpi-table cap-matrix' },
+      el('thead', null, el('tr', null, el('th', { text: '' }), CAP_SIZES.map(s => el('th', { text: s[1] })), el('th', { text: 'Office' }), el('th', { text: 'Medical' }), el('th', { text: 'All' }))),
+      el('tbody', null, counties.map(cn => { const rs = counted.filter(r => r.county === cn)
+        return el('tr', null, el('td', { text: cn }), sizes.map(k => cell(rs.filter(r => capSize(r.building_sf == null ? null : +r.building_sf) === k))),
+          cell(rs.filter(r => r.property_type === 'Office')), cell(rs.filter(r => r.property_type === 'Medical office')), cell(rs)) })))),
+    el('p', { class: 'muted', style: 'font-size:12px;margin:6px 2px 0', text: 'Small number = how many comps. Hover a cell to see each cap.' }))
+}
+function capBenchCard() {
+  if (!CAP.bench.length) return null
+  const byMkt = new Map(); for (const b of CAP.bench) { if (!byMkt.has(b.market)) byMkt.set(b.market, []); byMkt.get(b.market).push(b) }
+  return el('div', null,
+    el('div', { class: 'section-title', text: 'Broker survey benchmarks' }),
+    el('div', { class: 'cap-bench' }, [...byMkt].map(([m, bs]) => { const cur = bs[0], prev = bs[1]
+      const d = prev && cur.cap_rate != null && prev.cap_rate != null ? +cur.cap_rate - +prev.cap_rate : null
+      return el('a', { class: 'card cb', href: cur.source_url, target: '_blank', rel: 'noopener' },
+        el('div', { class: 'cb-m', text: `${m} · ${cur.property_type}` }),
+        el('div', { class: 'cb-v', text: capPct(cur.cap_rate) }),
+        el('div', { class: 'cb-s muted', text: `${cur.period} · $${Math.round(cur.price_psf)}/SF${d != null ? ` · ${d >= 0 ? '+' : ''}${Math.round(d * 100)} bps vs ${prev.period}` : ''}` }),
+        el('div', { class: 'cb-src muted', text: cur.source })) })))
+}
+function capTable(rows) {
+  const cols = [['address', 'Property'], ['submarket', 'Submarket'], ['property_type', 'Type'], ['building_sf', 'SF'], ['price', 'Price'], ['price_psf', '$/SF'], ['cap', 'Cap'], ['noi', 'NOI'], ['status', 'Status'], ['source', 'Source']]
+  const val = (r, k) => k === 'cap' ? (r.cap_rate == null ? null : +r.cap_rate) : ['building_sf', 'price', 'price_psf', 'noi'].includes(k) ? (r[k] == null ? null : +r[k]) : (r[k] || '')
+  const sorted = [...rows].sort((a, b) => { const x = val(a, CAP.sort), y = val(b, CAP.sort); if (x == null) return 1; if (y == null) return -1; return (x > y ? 1 : x < y ? -1 : 0) * CAP.dir })
+  const th = ([k, t]) => el('th', { class: 'sort' + (CAP.sort === k ? ' on' : ''), onclick: () => { if (CAP.sort === k) CAP.dir *= -1; else { CAP.sort = k; CAP.dir = 1 } render({ soft: true }) } }, t + (CAP.sort === k ? (CAP.dir > 0 ? ' ↑' : ' ↓') : ''))
+  return el('div', null,
+    el('div', { class: 'section-title', text: `Comps (${rows.length})` }),
+    el('div', { class: 'card', style: 'overflow-x:auto' }, el('table', { class: 'kpi-table cap-table' },
+      el('thead', null, el('tr', null, cols.map(th))),
+      el('tbody', null, sorted.map(r => el('tr', { class: r.cap_basis === 'Pro forma' && !CAP.pf ? 'pf-off' : '', onclick: () => openCapForm(r) },
+        el('td', null, el('a', { href: mapLink(r), target: '_blank', rel: 'noopener', onclick: e => e.stopPropagation(), text: r.address }), el('small', { class: 'muted', text: ' ' + (r.city || '') })),
+        el('td', { text: r.submarket || '—' }),
+        el('td', { text: r.property_type === 'Medical office' ? 'Medical' : 'Office' }),
+        el('td', { text: num(r.building_sf) }),
+        el('td', { text: r.price ? moneyShort(r.price) : '—' }),
+        el('td', { text: r.price_psf ? '$' + Math.round(r.price_psf) : '—' }),
+        el('td', { class: 'cap-c' }, el('b', { text: capPct(r.cap_rate) }), r.cap_basis === 'Pro forma' ? el('span', { class: 'tag', text: 'PF' }) : null),
+        el('td', { text: r.noi ? moneyShort(r.noi) : '—' }),
+        el('td', null, el('span', { class: 'tag ' + (r.status === 'Sold' ? 'sold' : ''), text: r.status === 'Sold' ? 'Sold ' + (r.event_date ? fmt(r.event_date, { month: 'short', year: '2-digit' }) : '') : 'Asking' })),
+        el('td', null, r.source_url ? el('a', { href: r.source_url, target: '_blank', rel: 'noopener', onclick: e => e.stopPropagation(), text: r.source || 'Link' }) : (r.source || '—'), r.data_source === 'CoStar' ? el('span', { class: 'tag', text: 'CoStar' }) : null)))))))
+}
+function openCapForm(r = {}) {
+  const editing = !!r.id
+  const inp = (k, a = {}) => el('input', { value: r[k] ?? '', ...a })
+  const pick = (k, opts) => el('select', null, opts.map(o => el('option', { value: o, text: o, selected: (r[k] || opts[0]) === o })))
+  const f = { address: inp('address', { required: true }), city: inp('city'), county: pick('county', CAP_COUNTIES), submarket: inp('submarket', { placeholder: 'e.g. Sarasota – SMH / Downtown' }),
+    property_type: pick('property_type', ['Medical office', 'Office']), building_sf: inp('building_sf', { inputmode: 'numeric' }), price: inp('price', { inputmode: 'numeric' }),
+    cap_rate: inp('cap_rate', { inputmode: 'decimal', placeholder: '6.25' }), noi: inp('noi', { inputmode: 'numeric' }), cap_basis: pick('cap_basis', ['In-place', 'Pro forma']),
+    status: pick('status', ['Asking', 'Sold']), event_date: inp('event_date', { type: 'date' }), source: inp('source'), source_url: inp('source_url'), notes: el('textarea', { rows: 2 }, r.notes || '') }
+  const status = el('div', { class: 'muted' })
+  const n = v => { v = String(v || '').replace(/[$,%\s]/g, ''); return v === '' || isNaN(+v) ? null : +v }
+  const save = el('button', { class: 'btn primary', onclick: async () => {
+    const row = { address: f.address.value.trim(), city: f.city.value.trim() || null, county: f.county.value, submarket: f.submarket.value.trim() || null, property_type: f.property_type.value,
+      building_sf: n(f.building_sf.value), price: n(f.price.value), cap_rate: n(f.cap_rate.value), noi: n(f.noi.value), cap_basis: f.cap_basis.value, status: f.status.value,
+      event_date: f.event_date.value || null, source: f.source.value.trim() || null, source_url: f.source_url.value.trim() || null, notes: f.notes.value.trim() || null }
+    if (!row.address) { status.textContent = 'Address is required.'; return }
+    if (row.cap_rate == null && row.noi && row.price) row.cap_rate = +(row.noi / row.price * 100).toFixed(2)
+    row.price_psf = row.price && row.building_sf ? +(row.price / row.building_sf).toFixed(2) : (r.price_psf ?? null)
+    save.disabled = true
+    const { error } = editing ? await sb.from('cap_comps').update(row).eq('id', r.id) : await sb.from('cap_comps').insert(row)
+    if (error) { status.textContent = error.message; save.disabled = false; return }
+    toast(editing ? 'Comp updated' : 'Comp added'); closeDrawer(); loadCap(true)
+  } }, editing ? 'Save' : 'Add comp')
+  const del = editing ? el('button', { class: 'btn ghost', onclick: async () => { if (!confirm('Delete this comp?')) return; await sb.from('cap_comps').delete().eq('id', r.id); toast('Comp deleted'); closeDrawer(); loadCap(true) } }, 'Delete') : null
+  const lab = (t, n) => el('label', { class: 'f' }, t, n)
+  DRAWER.kind = null
+  showDrawer(el('div', { class: 'stack' }, el('h2', { text: editing ? 'Edit comp' : 'Add a cap rate comp' }),
+    lab('Address', f.address), el('div', { class: 'row2' }, lab('City', f.city), lab('County', f.county)), lab('Submarket', f.submarket),
+    el('div', { class: 'row2' }, lab('Type', f.property_type), lab('Building SF', f.building_sf)),
+    el('div', { class: 'row2' }, lab('Price', f.price), lab('NOI', f.noi)),
+    el('div', { class: 'row2' }, lab('Cap rate %', f.cap_rate), lab('Cap basis', f.cap_basis)),
+    el('div', { class: 'row2' }, lab('Status', f.status), lab('Sale / list date', f.event_date)),
+    el('div', { class: 'row2' }, lab('Source', f.source), lab('Link', f.source_url)), lab('Notes', f.notes),
+    el('p', { class: 'muted', style: 'font-size:12px', text: 'Leave cap blank and it is worked out from NOI ÷ price. $/SF is worked out from price ÷ SF.' }),
+    status, el('div', { class: 'actions' }, save, del)))
+}
+const CAP_IMPORT = [
+  ['address', 'Address', /^(property )?address$|street|property ?name/i], ['city', 'City', /^city$/i], ['county', 'County', /county/i], ['submarket', 'Submarket', /submarket/i],
+  ['ptype', 'Property type', /(secondary|property) ?type|^type$|subtype/i], ['building_sf', 'Building SF', /rba|bldg ?sf|building ?(sf|size)|sq ?ft|^sf$/i],
+  ['price', 'Sale price', /^(sale ?)?price$|sale ?price|sold ?price/i], ['cap_rate', 'Cap rate', /cap ?rate/i], ['noi', 'NOI', /noi|net operating/i],
+  ['event_date', 'Sale date', /sale ?date|sold ?date|close/i], ['costar_id', 'CoStar comp ID', /comp ?id|property ?id|costar/i], ['occupancy', 'Occupancy %', /occup|leased/i],
+]
+function openCapImport() {
+  const file = el('input', { type: 'file', accept: '.csv,text/csv' })
+  const body = el('div', { class: 'stack' })
+  file.onchange = () => { const fl = file.files[0]; if (!fl) return
+    body.replaceChildren(el('div', { class: 'muted', text: 'Reading file…' }))
+    Papa.parse(fl, { header: true, skipEmptyLines: true, complete: res => mapStep(res), error: e => body.replaceChildren(el('div', { class: 'err', text: e.message })) }) }
+  function mapStep(res) {
+    const cols = (res.meta.fields || []).filter(Boolean), used = new Set(), selects = {}
+    const grid = el('div', { class: 'map-grid' }, CAP_IMPORT.map(([k, label, re]) => { const c = cols.find(c => !used.has(c) && re.test(c.trim())); if (c) used.add(c)
+      selects[k] = el('select', null, el('option', { value: '', text: '— skip —' }), cols.map(x => el('option', { value: x, text: x, selected: x === c }))); return el('label', { class: 'f' }, label, selects[k]) }))
+    const stat = el('select', null, ['Sold', 'Asking'].map(o => el('option', { value: o, text: o === 'Sold' ? 'Sold comps (closed sales)' : 'Asking (for-sale listings)' })))
+    const status = el('div', { class: 'muted' })
+    const go = el('button', { class: 'btn primary', onclick: async () => {
+      go.disabled = true
+      const map = Object.fromEntries(Object.entries(selects).map(([k, s]) => [k, s.value]).filter(([, v]) => v))
+      if (!map.address) { status.textContent = 'Pick the address column.'; go.disabled = false; return }
+      try { await runCapImport(res.data, map, stat.value, status) } catch (x) { status.textContent = 'Import failed: ' + (x.message || x); go.disabled = false }
+    } }, 'Import comps')
+    body.replaceChildren(el('div', { class: 'muted', text: `${res.data.length.toLocaleString()} rows. Check the column matches.` }), grid, el('label', { class: 'f' }, 'These rows are', stat), status, el('div', { class: 'actions' }, go))
+  }
+  DRAWER.kind = null
+  showDrawer(el('div', { class: 'stack' }, el('h2', { text: 'Import CoStar comps' }),
+    el('p', { class: 'muted', text: 'In CoStar, run a sale comps search (Office, your county), then Export → CSV. Office and medical rows are kept; retail, industrial and the rest are skipped. Rows already imported are skipped too.' }),
+    el('label', { class: 'f' }, 'CSV file', file), body))
+}
+async function runCapImport(rows, map, status, out) {
+  const get = (r, k) => map[k] ? String(r[map[k]] ?? '').trim() : ''
+  const n = v => { v = String(v || '').replace(/[$,%\s]/g, ''); return v === '' || isNaN(+v) ? null : +v }
+  const have = new Set((CAP.rows || []).filter(r => r.data_source === 'CoStar').map(r => norm(r.address) + '|' + r.status))
+  const items = [], seen = new Set(); let skipType = 0, skipDup = 0
+  for (const r of rows) {
+    const address = get(r, 'address'); if (!address) continue
+    const t = get(r, 'ptype')
+    const medical = /medical|health|clinic|dental|surg|dialysis|hospital|physician/i.test(t)
+    if (t && !medical && !/office/i.test(t)) { skipType++; continue }
+    const key = norm(address) + '|' + status; if (have.has(key) || seen.has(key)) { skipDup++; continue }; seen.add(key)
+    const city = get(r, 'city')
+    let county = get(r, 'county').replace(/\s*county$/i, '').trim(); if (county) county = county[0].toUpperCase() + county.slice(1).toLowerCase()
+    if (!county && city) county = CITY_COUNTY[norm(city)] || null
+    if (!county) { skipType++; continue }
+    const sf = n(get(r, 'building_sf')), price = n(get(r, 'price')), noi = n(get(r, 'noi'))
+    let cap = n(get(r, 'cap_rate')); if (cap != null && cap < 1) cap = +(cap * 100).toFixed(2); if (cap == null && noi && price) cap = +(noi / price * 100).toFixed(2)
+    const d = get(r, 'event_date'), dt = d ? new Date(d) : null
+    items.push({ address, city: city || null, county, submarket: get(r, 'submarket') || city || null, property_type: medical ? 'Medical office' : 'Office',
+      building_sf: sf, price, price_psf: price && sf ? +(price / sf).toFixed(2) : null, cap_rate: cap, noi, status, cap_basis: 'In-place',
+      event_date: dt && !isNaN(dt) ? ymd(dt) : null, occupancy: n(get(r, 'occupancy')), costar_id: get(r, 'costar_id') || null, data_source: 'CoStar', source: 'CoStar' })
+  }
+  for (let i = 0; i < items.length; i += 200) { out.textContent = `Saving ${Math.min(i + 200, items.length)} of ${items.length}…`
+    const { error } = await sb.from('cap_comps').insert(items.slice(i, i + 200)); if (error) throw error }
+  toast(`Imported ${items.length} CoStar comp${items.length === 1 ? '' : 's'}${skipDup ? ` · ${skipDup} already in` : ''}${skipType ? ` · ${skipType} skipped (not office or no county)` : ''}`)
+  closeDrawer(); CAP.src = 'all'; loadCap(true)
+}
+
 boot()
 
 // Dev-only hook for testing Call Mode without signing in (removed from production builds)
-if (import.meta.env.DEV) window.__cm = { openListen, paintReview, LISTEN, S, BT, bestTimesSection, render, openContact, KPI, buildingDetail, showDrawer, BCTX }
+if (import.meta.env.DEV) window.__cm = { openListen, paintReview, LISTEN, S, BT, bestTimesSection, render, openContact, KPI, buildingDetail, showDrawer, BCTX, CAP }
