@@ -382,9 +382,34 @@ async function installApp() { const p = INSTALL.prompt; if (!p) return; p.prompt
 const TABS = [['today', 'Today'], ['contacts', 'Contacts'], ['prospects', 'Prospects'], ['pipeline', 'Pipeline'], ['map', 'Map'], ['calendar', 'Calendar'], ['buyers', 'Buyers'], ['meetings', 'Meetings'], ['notes', 'Notes'], ['holiday', 'Holiday notes'], ['kpis', 'KPIs'], ['caps', 'Cap Rates']]
 function dueCount() { const T = ymd(today()); return S.contacts.filter(c => c.next_follow_up && c.next_follow_up <= T).length }
 
-// Layout: 'side' (sidebar, default) or 'classic' (original top tabs) — switchable in the app
+// Layout: 'side' (sidebar, default), 'compact' (icon-only sidebar) or 'classic' (original top tabs) — picked in the Look panel
+const LAYOUTS = [['side', 'Sidebar', 'Full sidebar with labels on the left'], ['compact', 'Compact', 'Slim icon sidebar — more room for your lists'], ['classic', 'Top tabs', 'The original layout: tabs across the top']]
 const layout = () => { try { return localStorage.getItem('layout') || 'side' } catch { return 'side' } }
-function setLayout(v) { try { localStorage.setItem('layout', v) } catch { } ; toast(v === 'side' ? 'Sidebar layout' : 'Classic layout (top tabs)'); render() }
+function setLayout(v) { try { localStorage.setItem('layout', v) } catch { } ; toast((LAYOUTS.find(l => l[0] === v) || [, 'Sidebar'])[1] + ' layout'); render(); if (DRAWER.kind === 'look') openLook() }
+// Background: plain colours (default navy) or the animated beach
+const BGS = [['navy', 'Navy', '#0a1830'], ['midnight', 'Midnight', '#06090f'], ['charcoal', 'Charcoal', '#17191d'], ['slate', 'Slate', '#1b2531'], ['green', 'Deep green', '#0c1d18'], ['plum', 'Plum', '#1a1426'], ['beach', 'Beach (animated)', 'linear-gradient(180deg,#1f5fae,#7fb7e6 55%,#2f9cc0 56%,#dcc392 85%)']]
+const bgPick = () => { try { const v = localStorage.getItem('bg'); return BGS.some(b => b[0] === v) ? v : 'navy' } catch { return 'navy' } }
+function applyBg() {
+  const v = bgPick(), b = BGS.find(x => x[0] === v)
+  BGS.forEach(([k]) => document.body.classList.toggle('bg-' + k, k === v))
+  document.body.classList.toggle('bg-plain', v !== 'beach')
+  if (v !== 'beach') document.documentElement.style.setProperty('--plain-bg', b[2])
+}
+function setBg(v) { try { localStorage.setItem('bg', v) } catch { } ; applyBg(); toast((BGS.find(b => b[0] === v) || [, 'Navy'])[1] + ' background'); if (DRAWER.kind === 'look') openLook() }
+function openLook() {
+  DRAWER.kind = 'look'; DRAWER.id = null
+  const cur = bgPick(), L = layout()
+  showDrawer(el('div', null,
+    el('h2', { text: 'Look' }),
+    el('div', { class: 'section-title', text: 'Background' }),
+    el('div', { class: 'look-grid' }, BGS.map(([k, label, sw]) => el('button', { class: 'look-tile' + (k === cur ? ' on' : ''), onclick: () => setBg(k) },
+      el('i', { class: 'look-sw', style: 'background:' + sw }), el('span', { text: label })))),
+    el('div', { class: 'section-title', style: 'margin-top:20px', text: 'Layout' }),
+    el('div', { class: 'look-list' }, LAYOUTS.map(([k, label, sub]) => el('button', { class: 'look-row' + (k === L ? ' on' : ''), onclick: () => setLayout(k) },
+      el('i', { class: 'look-lay ' + k }, el('b'), el('u')), el('span', null, el('b', { text: label }), el('small', { text: sub }))))),
+    el('p', { class: 'muted', style: 'font-size:12.5px;margin-top:16px', text: 'Saved on this device. Your data doesn’t change.' })))
+}
+applyBg() // before the first render, so the login screen gets the chosen background too
 const ICONS = {
   today: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   contacts: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14.8c1.7.8 2.7 2.6 3 5.2"/>',
@@ -406,9 +431,11 @@ function render({ soft } = {}) {
   const app = document.getElementById('app')
   const enter = !soft && S.tab !== RENDERED_TAB; RENDERED_TAB = S.tab
   const due = dueCount()
-  const L = layout()
-  document.body.classList.toggle('layout-side', L === 'side')
-  document.body.classList.toggle('layout-classic', L !== 'side')
+  const L = layout(), sideL = L === 'side' || L === 'compact'
+  applyBg()
+  document.body.classList.toggle('layout-side', sideL)
+  document.body.classList.toggle('layout-compact', L === 'compact')
+  document.body.classList.toggle('layout-classic', !sideL)
   const gsearch = el('label', { class: 'gsearch' },
     el('span', { class: 'gs-icon', 'aria-hidden': 'true', text: '⌕' }),
     el('input', { type: 'search', placeholder: 'Search clients, buildings, notes, phone…', 'aria-label': 'Search', value: S.q, 'data-keep': 'gq',
@@ -422,7 +449,8 @@ function render({ soft } = {}) {
   } }, callWith() === 'webex' ? 'Webex' : 'Phone')
   const installBtn = () => INSTALL.prompt ? el('button', { class: 'btn small ghost', title: 'Install Cole CRM as a desktop app', onclick: installApp }, 'Install app') : null
   let top
-  if (L === 'side') {
+  if (sideL) {
+    const compact = L === 'compact'
     const T = ymd(today())
     const hr = new Date().getHours(), greet = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening'
     top = el('header', { class: 'top topline' },
@@ -430,14 +458,18 @@ function render({ soft } = {}) {
       gsearch,
       el('div', { class: 'right' }, el('div', { class: 'live' }, el('i'), el('span', { text: 'Live' })), installBtn(), el('button', { class: 'btn small primary', onclick: () => openContactForm() }, 'New contact')))
     const side = el('aside', { class: 'side' },
-      el('button', { class: 'logo', onclick: () => go('today') }, 'Cole Rogers'),
-      el('div', { class: 'side-sub', text: 'Marcus & Millichap' }),
-      el('nav', { class: 'side-nav' }, TABS.map(([k, label]) => el('button', { class: S.tab === k ? 'on' : '', onclick: () => go(k) }, ico(k), el('span', { text: label }),
+      el('button', { class: 'logo', title: 'Today', onclick: () => go('today') }, compact ? 'CR' : 'Cole Rogers'),
+      compact ? null : el('div', { class: 'side-sub', text: 'Marcus & Millichap' }),
+      el('nav', { class: 'side-nav' }, TABS.map(([k, label]) => el('button', { class: S.tab === k ? 'on' : '', title: label, onclick: () => go(k) }, ico(k), el('span', { text: label }),
         k === 'today' && due ? el('b', { class: 'count', text: due }) : null))),
-      el('div', { class: 'side-foot' },
-        el('div', { class: 'side-row' }, el('span', { class: 'muted', text: 'Calls open in' }), callBtn()),
-        el('div', { class: 'side-row' }, el('span', { class: 'muted', text: 'Layout' }), el('button', { class: 'btn small ghost', title: 'Switch back to the original top-tab layout', onclick: () => setLayout('classic') }, 'Classic')),
-        el('button', { class: 'btn small ghost signout', onclick: () => sb.auth.signOut() }, 'Sign out')))
+      compact
+        ? el('div', { class: 'side-foot' },
+          el('button', { class: 'btn small ghost', title: 'Background & layout', onclick: openLook }, '◐'),
+          el('button', { class: 'btn small ghost', title: 'Sign out', onclick: () => sb.auth.signOut() }, '⏻'))
+        : el('div', { class: 'side-foot' },
+          el('div', { class: 'side-row' }, el('span', { class: 'muted', text: 'Calls open in' }), callBtn()),
+          el('div', { class: 'side-row' }, el('span', { class: 'muted', text: 'Background & layout' }), el('button', { class: 'btn small ghost', onclick: openLook }, 'Look')),
+          el('button', { class: 'btn small ghost signout', onclick: () => sb.auth.signOut() }, 'Sign out')))
     const main = el('main', { class: (S.tab === 'map' ? 'full' : S.tab === 'pipeline' && S.pipeMode === 'board' ? 'wide' : '') + (enter ? ' enter' : '') })
     return finishRender({ soft, app, top, main, wrap: m => el('div', { class: 'shell' }, side, el('div', { class: 'content' }, top, m)) })
   }
@@ -448,7 +480,7 @@ function render({ soft } = {}) {
       el('div', { class: 'right' },
         el('div', { class: 'live' }, el('i'), el('span', { text: 'Live' })),
         callBtn(), installBtn(),
-        el('button', { class: 'btn small ghost', title: 'Switch to the sidebar layout', onclick: () => setLayout('side') }, 'Sidebar'),
+        el('button', { class: 'btn small ghost', title: 'Background & layout', onclick: openLook }, 'Look'),
         el('button', { class: 'btn small primary', onclick: () => openContactForm() }, 'New contact'),
         el('button', { class: 'btn small ghost signout', onclick: () => sb.auth.signOut() }, 'Sign out'))),
     el('nav', { class: 'tabs' }, TABS.map(([k, label]) => el('button', { class: S.tab === k ? 'on' : '', onclick: () => go(k) }, label,
