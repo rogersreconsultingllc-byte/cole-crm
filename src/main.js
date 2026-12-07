@@ -2536,6 +2536,7 @@ function blockOutcome(single) {
     { const st = inBlock ? BLOCK.dialedAt : SINGLE.at, bk = inBlock ? BLOCK.backAt : SINGLE.backAt; logCallTime('call', st, bk && bk > st ? bk : Date.now(), { prospect_id: r.id }) }
     if (!inBlock) { SINGLE.cur = null; await recordAttempt(r, ph, outcome, status, note.value.trim()); hideProspectTalking(); return }
     BLOCK.cur = null
+    if (/^(wrong number|disconnected)/i.test(outcome)) BLOCK.dials = Math.max(0, BLOCK.dials - 1) // only working numbers count as dials
     paintBlockBar(`Logging ${outcome.toLowerCase()}…`)
     await recordAttempt(r, ph, outcome, status, note.value.trim(), { block: true })
     hideProspectTalking(); blockQueue()
@@ -2773,6 +2774,7 @@ async function recordAttempt(r, ph, outcome, phoneStatus, note, opts = {}) {
   const fromDrawerInBlock = !opts.block && BLOCK.on && BLOCK.cur?.ph?.id === ph.id
   if (opts.block || fromDrawerInBlock) {
     toast(msg); refreshProspects(); if (BCTX.id) await openBuilding(BCTX.id, { back: true })
+    if (fromDrawerInBlock && /^(wrong number|disconnected)/i.test(outcome)) BLOCK.dials = Math.max(0, BLOCK.dials - 1)
     if (fromDrawerInBlock) { logCallTime('call', BLOCK.dialedAt, BLOCK.backAt > BLOCK.dialedAt ? BLOCK.backAt : Date.now(), { prospect_id: r.id }); closeBlockSheet(); BLOCK.cur = null; hideProspectTalking(); blockQueue() }
     return
   }
