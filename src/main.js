@@ -2487,13 +2487,19 @@ function blockQueue(tries = 0) {
     clearInterval(BLOCK.cd)
     // Always try to dial on its own; if Webex doesn't open (Chrome sometimes wants a click first), fall back to Enter / Dial
     blockDial(nx)
-    setTimeout(() => { if (BLOCK.on && BLOCK.cur === nx && !BLOCK.away && !BLOCK.sheet && document.hasFocus()) { BLOCK.cur = null; BLOCK.dials--; BLOCK.ready = nx; waitForKey() } }, 3500)
+    setTimeout(() => {
+      if (!(BLOCK.on && BLOCK.cur === nx && !BLOCK.away && !BLOCK.sheet && document.hasFocus())) return
+      // Still on the CRM — Webex may not have opened. Keep the call as current (so hang-up still works) and offer a one-key retry
+      BLOCK.ready = nx; BLOCK.retry = true
+      paintBlockBar(el('span', null, 'Calling ', el('b', { text: nx.r.owner_name }), ' ', bAddrLink(nx.b), ` · ${nx.ph.phone} · Webex didn’t open? press `, el('kbd', { text: 'Enter' })),
+        [el('button', { class: 'btn small primary', onclick: () => { BLOCK.dials--; blockDial(nx) } }, 'Dial'), el('button', { class: 'btn small', onclick: blockOutcome }, 'Hung up'), el('button', { class: 'btn small', onclick: pauseBlock }, 'Pause')])
+    }, 3500)
   }, 1000)
 }
 function blockDial(nx) {
   if (!BLOCK.on) return
   if (nx.b && BCTX.id !== nx.b.id) { BLOCK.ready = null; clearInterval(BLOCK.cd); return blockQueue() } // screen moved on — re-check before dialing
-  BLOCK.ready = null; clearInterval(BLOCK.cd)
+  BLOCK.ready = null; BLOCK.retry = false; clearInterval(BLOCK.cd)
   BLOCK.cur = nx; BLOCK.dials++; BLOCK.away = false; BLOCK.dialedAt = Date.now(); BLOCK.backAt = 0
   document.querySelectorAll('.pphone.calling').forEach(n => n.classList.remove('calling'))
   ;[...document.querySelectorAll('.drawer .pphone a.tel')].find(a => a.getAttribute('href') === telHref(nx.ph.phone))?.closest('.pphone')?.classList.add('calling')
@@ -2563,7 +2569,7 @@ function blockOutcome(single) {
   setTimeout(() => sheet.querySelector('.bs-btn')?.focus(), 30)
 }
 document.addEventListener('keydown', e => {
-  if (BLOCK.on && BLOCK.ready && !BLOCK.sheet && e.key === 'Enter' && !e.target.closest?.('input,textarea')) { e.preventDefault(); blockDial(BLOCK.ready); return }
+  if (BLOCK.on && BLOCK.ready && !BLOCK.sheet && e.key === 'Enter' && !e.target.closest?.('input,textarea')) { e.preventDefault(); if (BLOCK.retry) BLOCK.dials--; BLOCK.retry = false; blockDial(BLOCK.ready); return }
   if (!BLOCK.sheet || e.target.closest?.('input,textarea')) return
   const n = parseInt(e.key); if (!n) return
   const b = document.querySelectorAll('.blocksheet .bs-btn')[n - 1]; if (b) { e.preventDefault(); b.click() }
