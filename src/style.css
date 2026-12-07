@@ -1126,3 +1126,5 @@ body { background: #050d1f; }
 .pf-off td { opacity: .45; }
 .cap-note { font-size: 12.5px; margin-top: 12px; }
 @media (max-width: 760px) { .cr-row { grid-template-columns: 90px 1fr 48px; } .cr-n { display: none; } }
+.mc-remove { margin-top: 10px; padding: 10px; border: 1px dashed var(--line); border-radius: 10px; font-size: 13px; }
+.mc-remove .actions { margin-top: 8px; }

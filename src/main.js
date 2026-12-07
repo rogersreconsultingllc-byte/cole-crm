@@ -3078,6 +3078,7 @@ function convKind(n) {
   if (/^(no answer|didnt answer|didn't answer)/.test(l) || /^called \(.*no answer/.test(l)) return 'na'
   if (/^left voicemail/.test(l) || /left vm/.test(l)) return 'vm'
   if (/^meeting (rescheduled|confirmed|moved|changed)/.test(l)) return 'note' // same meeting, new time — not another meeting
+  if (/^meeting (cancel|no-show|removed)/.test(l)) return 'note' // removed from Meetings (no-show / cancelled) — kept as history, not counted
   if (/^(meeting set|booked in-person meeting)/.test(l) && /\b(did ?n[o']t happen|didn'?t happen|cancel(l?ed)?|no[- ]show)\b/.test(l)) return 'note'
   if (/^(meeting set|booked in-person meeting)/.test(l)) return 'mset'
   if (/^(meeting held|in-person meeting|zoom bov meeting)/.test(l)) return 'mheld'
@@ -3521,7 +3522,55 @@ function meetingCard(v, { kindLabel } = {}) {
     c.next_follow_up ? el('div', { class: 'muted', style: 'font-size:13px;margin-top:8px', text: `Next: ${fmt(c.next_follow_up, LONG)}${c.next_time ? ' · ' + fmtTime(c.next_time) : ''}${c.next_note ? ' — ' + c.next_note : ''}` }) : null,
     el('div', { class: 'actions', style: 'margin-top:10px' },
       el('button', { class: 'btn small primary', onclick: () => openContact(c.id) }, 'Open contact card'),
-      el('button', { class: 'btn small', onclick: () => openMeetingForm({ contactId: c.id }) }, '+ Add meeting notes')))
+      el('button', { class: 'btn small', onclick: () => openMeetingForm({ contactId: c.id }) }, '+ Add meeting notes'),
+      el('button', { class: 'btn small ghost', onclick: e => { e.currentTarget.parentNode.nextSibling.classList.toggle('hidden') } }, 'Remove meeting')),
+    el('div', { class: 'mc-remove hidden' },
+      el('span', { class: 'muted', text: 'Why is it coming off? It stays in their history but stops counting in your meetings and KPIs.' }),
+      el('div', { class: 'actions' },
+        el('button', { class: 'btn small', onclick: e => removeMeeting(v, 'no-show', e.currentTarget) }, 'They didn’t show'),
+        el('button', { class: 'btn small', onclick: e => removeMeeting(v, 'cancelled', e.currentTarget) }, 'It was cancelled'),
+        el('button', { class: 'btn small ghost', onclick: e => e.currentTarget.closest('.mc-remove').classList.add('hidden') }, 'Keep it'))))
+}
+// Take a meeting off the Meetings tab (no-show or cancelled): the note is rewritten to "Meeting no-show/cancelled — …"
+// so it stays in the contact's history but no longer counts as a meeting set/held, a 2nd meeting, or in the KPIs.
+async function removeMeeting(v, reason, btn) {
+  const c = contactById(v.contact_id)
+  const kind = convKind(v.notes)
+  if (!c || !['mset', 'mheld'].includes(kind)) return
+  if (btn) btn.disabled = true
+  // Same meeting logged more than once that day, plus any older-style "Meeting set" rows that were just reschedules of it
+  const reps = meetingRepeats()
+  const mine = S.convos.filter(x => x.contact_id === c.id).sort((a, b) => String(a.talked_on).localeCompare(String(b.talked_on)) || a.id - b.id)
+  const ids = new Set(mine.filter(x => x.talked_on === v.talked_on && convKind(x.notes) === kind).map(x => x.id))
+  ids.add(v.id)
+  if (kind === 'mset') {
+    for (const x of mine) {
+      if (x.talked_on < v.talked_on || (x.talked_on === v.talked_on && x.id <= v.id)) continue
+      const k = convKind(x.notes)
+      if (k === 'mheld') break
+      if (k === 'mset') { if (reps.has(x.id)) ids.add(x.id); else break }
+    }
+  }
+  const label = reason === 'no-show' ? 'Meeting no-show' : 'Meeting cancelled'
+  const stamp = fmt(ymd(today()), { month: 'short', day: 'numeric' })
+  for (const x of S.convos.filter(x => ids.has(x.id))) {
+    const notes = `${label} — removed from meetings ${stamp}. Was: ${x.notes}`
+    const { error } = await sb.from('conversations').update({ notes }).eq('id', x.id)
+    if (error) { toast('Couldn’t remove the meeting: ' + error.message); if (btn) btn.disabled = false; return }
+    x.notes = notes
+  }
+  // If that meeting is still their next step, swap it for a call to reschedule (next business day)
+  if (/^meeting/i.test(c.next_note || '')) {
+    const next = ymd(addBusinessDays(today(), 1))
+    const upd = { next_follow_up: next, next_time: null, next_note: `Reschedule meeting (${reason})`, updated_at: nowIso() }
+    await sb.from('contacts').update(upd).eq('id', c.id)
+    Object.assign(c, upd)
+  }
+  _MREP = null; _RM = null
+  toast(`${c.name}: meeting removed (${reason})`)
+  await Promise.all([loadTable('conversations'), loadTable('contacts')]).catch(() => {})
+  _MREP = null; _RM = null
+  render({ soft: true }); refreshDrawer(true)
 }
 // Drawer opened from a KPI: everyone you met with in that period, with their card and the meeting notes
 function openMeetingList(kind, days, title) {
