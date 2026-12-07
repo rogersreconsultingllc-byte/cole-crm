@@ -2334,6 +2334,7 @@ function prospectsView() {
               : null), // no-answer / voicemail retries aren't "callbacks" — only follow-ups Cole set himself are flagged
             P.q.trim() && !phoneQuery(P.q.trim()) ? (() => { const ws = P.q.trim().toLowerCase().split(/\s+/); const hit = String(b.names || '').split(' · ').find(n => ws.every(w => n.toLowerCase().includes(w))); return hit ? el('div', { class: 'sub', style: 'font-weight:600', text: '👤 ' + hit }) : !String(b.search_text || '').includes(ws[0]) || !ws.every(w => String(b.search_text || '').includes(w)) ? el('div', { class: 'sub', text: '👤 match is someone hidden in the cleanup — open the card → Show removed' }) : null })() : null,
             el('div', { class: 'sub', text: [b.callback_note ? '→ ' + b.callback_note : null, b.names, b.owner_of_record && !String(b.names || '').toUpperCase().includes(String(b.owner_of_record).toUpperCase()) ? b.owner_of_record : null, b.building_sf ? num(b.building_sf) + ' SF' : b.product_type, `${b.live_phones}/${b.all_phones} numbers live`].filter(Boolean).join(' · ') })),
+          el('button', { class: 'btn small ghost inst-btn' + (b.institutional ? ' on' : ''), title: b.institutional ? 'Institutional — click to put it back in your calling tabs' : 'Mark this building institutional (takes it off your calling tabs)', onclick: e => { e.stopPropagation(); toggleInstitutional(b, e.currentTarget) } }, b.institutional ? 'Institutional ✓' : 'Institutional'),
           paButton(b, { cls: 'btn small ghost pa-btn', label: '🏛' }))
       })) : el('div', { class: 'empty', text: !P.loaded ? 'Loading…' : phoneQuery(P.q.trim()) ? `No prospect has a number containing ${phoneQuery(P.q.trim())}${S.contacts.some(c => cardHasDigits(c, phoneQuery(P.q.trim()))) ? ' — it’s on a contact above.' : '.'}` : 'No buildings match.' })),
     P.total > P_PAGE ? el('div', { class: 'pager' },
@@ -2616,7 +2617,7 @@ function buildingDetail(b) {
     el('div', { class: 'actions', style: 'margin-top:6px' },
       el('a', { href: mapsHref(addr), target: '_blank', rel: 'noopener', text: [b.property_name ? b.address : null, b.city, b.county ? b.county + ' County' : null].filter(Boolean).join(' · ') || addr }),
       paButton(b, { cls: 'btn small' }),
-      el('button', { class: 'btn small' + (b.institutional ? ' on' : ''), title: b.institutional ? 'Put it back in your calling tabs' : 'Institutional owner — take it off your calling tabs and the call block', onclick: e => toggleInstitutional(b, e.currentTarget) }, b.institutional ? '🏛 Institutional ✓' : '🏛 Mark institutional')),
+      el('button', { class: 'btn small' + (b.institutional ? ' on' : ''), title: b.institutional ? 'Put it back in your calling tabs' : 'Institutional owner — take it off your calling tabs and the call block', onclick: e => toggleInstitutional(b, e.currentTarget) }, b.institutional ? 'Institutional ✓ (undo)' : 'Mark institutional')),
     b.institutional ? el('div', { class: 'note-bar', text: 'Marked institutional — hidden from your calling tabs and call blocks. Find it under Prospects → Institutional.' }) : null,
     debtStrip(b),
     b.debt ? el('div', { class: 'seg btabs', style: 'margin:10px 0 2px' },
@@ -4564,4 +4565,4 @@ function importView() {
 boot()
 
 // Dev-only hook for testing Call Mode without signing in (removed from production builds)
-if (import.meta.env.DEV) window.__cm = { openListen, paintReview, LISTEN, S, BT, bestTimesSection, render, openContact, KPI, buildingDetail, showDrawer, BCTX, CAP, BLOCK, paintBlockBar, blockOutcome, bAddrLink, plPaint, PL, showProspectTalking, openListen }
+if (import.meta.env.DEV) window.__cm = { openListen, paintReview, LISTEN, S, BT, bestTimesSection, render, openContact, KPI, buildingDetail, showDrawer, BCTX, CAP, BLOCK, paintBlockBar, blockOutcome, bAddrLink, plPaint, PL, showProspectTalking, openListen, toggleInstitutional, P }
