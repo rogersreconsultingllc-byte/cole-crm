@@ -25,7 +25,11 @@ const HOME = [27.3364, -82.5307] // Sarasota
 const TYPES = ['Owner', 'Seller', 'Buyer', 'Leasing', 'Other']
 const STAGES = ['Prospect', 'Contacted', 'Meeting', 'BOV', 'Listing', 'Under contract', 'Closed', 'Dead']
 const PRODUCT_TYPES = ['Office', 'Medical office', 'Retail', 'Industrial', 'Flex', 'Multifamily', 'Land', 'Mixed use', 'Other']
-const CADENCE = { A: { days: 14, label: 'Every 2 weeks' }, B: { months: 1, label: 'Monthly' }, C: { months: 3, label: 'Quarterly' } }
+const CADENCE = { A: { days: 14, label: 'Every 2 weeks' }, B: { months: 1, label: 'Monthly' }, C: { months: 3, label: 'Quarterly' }, M: { days: 14, label: 'On market — check the listing every 2 weeks' } }
+// "M" = On Market: the owner has the property listed right now — tracked separately from A/B/C
+const PRIS = ['A', 'B', 'C', 'M']
+const priTxt = p => p === 'M' ? 'OM' : p
+const priName = p => p === 'M' ? 'On market' : p
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY)
 
@@ -519,7 +523,7 @@ function contactRow(c, { showDate = true, queue = null } = {}) {
   const late = d && d < T ? daysBetween(d, T) : 0
   const tel = telHref(c.phone)
   return el('li', { class: 'item' + (QUEUE.done.has(c.id) && queue ? ' done' : ''), onclick: () => queue ? startQueue(queue, c.id) : openContact(c.id) },
-    el('span', { class: 'pri ' + (c.priority || 'C'), text: c.priority || 'C' }),
+    el('span', { class: 'pri ' + (c.priority || 'C'), text: priTxt(c.priority || 'C'), title: priName(c.priority || 'C') }),
     el('div', { class: 'who' },
       el('div', { class: 'name' }, c.name, c.contact_type && c.contact_type !== 'Seller' ? el('span', { class: 'tag ' + c.contact_type, text: c.contact_type }) : null,
         late ? el('span', { class: 'late', text: late + 'd overdue' }) : null),
@@ -625,7 +629,7 @@ function contactsView() {
       el('button', { class: 'btn primary', onclick: () => openContactForm() }, '+ New contact')),
     el('div', { class: 'filters' },
       el('input', { class: 'search', type: 'search', placeholder: 'Search name, address, notes, phone…', value: S.q, 'data-keep': 'q', oninput: e => { S.q = e.target.value; render({ soft: true }) } }),
-      ['A', 'B', 'C'].map(p => el('button', { class: 'chip' + (S.pri.has(p) ? ' on' : ''), onclick: () => { S.pri.has(p) ? S.pri.delete(p) : S.pri.add(p); render() } }, p)),
+      PRIS.map(p => el('button', { class: 'chip' + (S.pri.has(p) ? ' on' : ''), onclick: () => { S.pri.has(p) ? S.pri.delete(p) : S.pri.add(p); render() } }, p === 'M' ? 'On market' : p)),
       el('select', { class: 'chip', onchange: e => { S.type = e.target.value; render() } },
         el('option', { value: '', text: 'All types' }), TYPES.map(t => el('option', { value: t, text: t, selected: S.type === t })))),
     el('div', { class: 'card' }, list.length ? el('ul', { class: 'list' }, list.map(c => contactRow(c))) : el('div', { class: 'empty', text: 'No matches.' })),
@@ -773,7 +777,7 @@ function pipelineView() {
         const sel = el('select', { class: 'stage-sel', onclick: e => e.stopPropagation(), onchange: e => setStage(p, e.target.value) }, STAGES.map(s => el('option', { value: s, text: s, selected: s === p.stage })))
         return el('div', { class: 'pcard', draggable: 'true', ondragstart: e => e.dataTransfer.setData('text/plain', String(p.id)), onclick: () => openProperty(p.id) },
           el('div', { class: 'pc-title', text: propTitle(p) }),
-          c ? el('div', { class: 'pc-owner' }, el('span', { class: 'pri mini ' + (c.priority || 'C'), text: c.priority || 'C' }), c.name) : p.owner_of_record ? el('div', { class: 'pc-owner muted', text: p.owner_of_record }) : null,
+          c ? el('div', { class: 'pc-owner' }, el('span', { class: 'pri mini ' + (c.priority || 'C'), text: priTxt(c.priority || 'C'), title: priName(c.priority || 'C') }), c.name) : p.owner_of_record ? el('div', { class: 'pc-owner muted', text: p.owner_of_record }) : null,
           propFacts(p) ? el('div', { class: 'pc-facts', text: propFacts(p) }) : null,
           matchBadge(p),
           el('div', { class: 'pc-foot' }, c?.next_follow_up ? el('span', { class: 'muted', text: 'Call ' + fmt(c.next_follow_up) }) : el('span'), sel))
@@ -814,7 +818,7 @@ function calendarView() {
 const MAP = { map: null, node: null, propsLayer: null, pinsLayer: null, parcels: null, placing: null, showParcels: true, showPins: false, showProspects: false, showCold: false, showDead: false, q: '', cold: null }
 // A property is a map lead when its owner is a contact you've talked to and ranked A/B/C
 const talkedTo = id => S.convos.some(v => v.contact_id === id)
-const isLead = p => { const c = contactById(p.contact_id); return !!(c && ['A', 'B', 'C'].includes(c.priority) && talkedTo(c.id)) }
+const isLead = p => { const c = contactById(p.contact_id); return !!(c && PRIS.includes(c.priority) && talkedTo(c.id)) }
 function mapView() {
   if (!MAP.node) {
     MAP.node = el('div', { id: 'map' })
@@ -941,7 +945,7 @@ function propPopup(p) {
     el('h3', { text: propTitle(p) }),
     el('div', null, el('span', { class: 'stage-tag s' + STAGES.indexOf(p.stage), text: p.stage }), p.product_type ? ' ' + p.product_type : ''),
     el('dl', null,
-      c ? [el('dt', { text: 'Owner' }), el('dd', null, el('span', { class: 'pri mini ' + (c.priority || 'C'), text: c.priority || 'C' }), ' ', c.name)] : null,
+      c ? [el('dt', { text: 'Owner' }), el('dd', null, el('span', { class: 'pri mini ' + (c.priority || 'C'), text: priTxt(c.priority || 'C'), title: priName(c.priority || 'C') }), ' ', c.name)] : null,
       tel ? [el('dt', { text: 'Phone' }), el('dd', null, el('a', { href: tel, text: c.phone }))] : null,
       p.building_sf ? [el('dt', { text: 'Building' }), el('dd', { text: `${num(p.building_sf)} SF${p.year_built ? ', built ' + p.year_built : ''}` })] : null,
       p.just_value ? [el('dt', { text: 'Just value' }), el('dd', { text: money(p.just_value) })] : null,
@@ -1505,7 +1509,7 @@ function paintCall(node, c) {
     el('div', { class: 'lbody' },
       el('section', { class: 'lleft' },
         clock,
-        el('div', { class: 'lname' }, el('span', { class: 'pri ' + (c.priority || 'C'), text: c.priority || 'C' }), el('h1', { text: c.name })),
+        el('div', { class: 'lname' }, el('span', { class: 'pri ' + (c.priority || 'C'), text: priTxt(c.priority || 'C'), title: priName(c.priority || 'C') }), el('h1', { text: c.name })),
         c.company ? el('div', { class: 'lco', text: c.company }) : null,
         p || c.address ? el('a', { class: 'laddr', href: mapLink(p || c), target: '_blank', rel: 'noopener', title: 'Open in Google Maps', text: '📍 ' + [(p || c).address, (p || c).city].filter(Boolean).join(', ') }) : null,
         el('div', { class: 'lfacts' },
@@ -1538,7 +1542,7 @@ function paintReview(node, c) {
   const st = { outcome: r.outcome, tags: new Set(r.tags), noteEdited: false }
   const transcript = LISTEN.finals.join('\n')
 
-  const pri = el('select', null, ['A', 'B', 'C'].map(p => el('option', { value: p, text: `${p} — ${CADENCE[p].label}`, selected: (c.priority || 'C') === p })))
+  const pri = el('select', null, PRIS.map(p => el('option', { value: p, text: `${priName(p)} — ${CADENCE[p].label}`, selected: (c.priority || 'C') === p })))
   const nextDate = el('input', { type: 'date', value: r.next ? ymd(r.next) : (c.next_follow_up || '') })
   const nextTime = el('input', { type: 'time', value: r.nextTime || '' })
   const mWhere = el('input', { placeholder: 'Where (Teams, coffee, at the property…)' })
@@ -1605,7 +1609,7 @@ function paintReview(node, c) {
       el('button', { class: 'lx', onclick: () => { if (confirm('Close without saving this call?')) closeListen() } }, 'Close')),
     el('div', { class: 'lbody' },
       el('section', { class: 'lleft review' },
-        el('div', { class: 'lname' }, el('span', { class: 'pri ' + (c.priority || 'C'), text: c.priority || 'C' }), el('h1', { text: c.name })),
+        el('div', { class: 'lname' }, el('span', { class: 'pri ' + (c.priority || 'C'), text: priTxt(c.priority || 'C'), title: priName(c.priority || 'C') }), el('h1', { text: c.name })),
         el('div', { class: 'f' }, 'Outcome', outBtns),
         meetRow,
         tagWrap),
@@ -1654,7 +1658,7 @@ function contactDetail(c) {
   }
   return el('div', null,
     queueBar(c),
-    el('div', { class: 'dhead' }, el('span', { class: 'pri ' + (c.priority || 'C'), text: c.priority || 'C' }), el('h2', { text: c.name })),
+    el('div', { class: 'dhead' }, el('span', { class: 'pri ' + (c.priority || 'C'), text: priTxt(c.priority || 'C'), title: priName(c.priority || 'C') }), el('h2', { text: c.name })),
     el('div', { class: 'actions', style: 'margin-top:8px' },
       c.contact_type ? el('span', { class: 'tag ' + c.contact_type, text: c.contact_type }) : null,
       el('span', { class: 'muted', style: 'font-size:13px', text: (CADENCE[c.priority] || CADENCE.C).label + ' follow-up' }),
@@ -1762,7 +1766,7 @@ function propertyDetail(p) {
       el('span', { class: 'muted', style: 'font-size:12px', text: 'since ' + fmt(p.stage_updated_at?.slice(0, 10)) })),
     el('div', { class: 'stepper' }, STAGES.slice(0, 7).map((s, i) => el('span', { class: 'step' + (STAGES.indexOf(p.stage) >= i && p.stage !== 'Dead' ? ' done' : '') + (p.stage === s ? ' cur' : ''), title: s, onclick: () => setStage(p, s) }, s))),
     c ? el('div', { class: 'card owner', onclick: () => openContact(c.id) },
-      el('span', { class: 'pri ' + (c.priority || 'C'), text: c.priority || 'C' }),
+      el('span', { class: 'pri ' + (c.priority || 'C'), text: priTxt(c.priority || 'C'), title: priName(c.priority || 'C') }),
       el('div', { class: 'who' }, el('div', { class: 'name', text: c.name }), el('div', { class: 'sub', text: c.next_follow_up ? `Next call ${fmt(c.next_follow_up, LONG)}${c.next_note ? ' — ' + c.next_note : ''}` : 'No call scheduled' })),
       c.phone ? el('a', { class: 'tel', href: telHref(c.phone), onclick: callListen(c), text: c.phone }) : null)
       : el('p', { class: 'muted', text: 'No owner contact linked yet. Edit the property to link one.' }),
@@ -1950,7 +1954,7 @@ function openPropertyForm(p = {}) {
 /* Priority picker on a contact card: A / B / C, plus "Prospect" to send them back to the call list */
 function priSelect(c) {
   const cur = c.priority || 'C'
-  const s = el('select', null, ['A', 'B', 'C'].map(p => el('option', { value: p, text: `${p} — ${CADENCE[p].label}`, selected: cur === p })),
+  const s = el('select', null, PRIS.map(p => el('option', { value: p, text: `${priName(p)} — ${CADENCE[p].label}`, selected: cur === p })),
     el('option', { value: 'P', text: 'Prospect — move back to call list' }))
   s.addEventListener('change', e => { if (s.value !== 'P') return; e.stopImmediatePropagation(); s.value = cur; moveToProspect(c) })
   return s
@@ -2032,7 +2036,7 @@ function openContactForm(c = {}) {
     company: el('input', { value: v('company') }),
     phone: el('input', { type: 'tel', value: v('phone') }),
     email: el('input', { type: 'email', value: v('email') }),
-    priority: c.id ? priSelect(c) : el('select', null, ['A', 'B', 'C'].map(p => el('option', { value: p, text: `${p} — ${CADENCE[p].label}`, selected: (c.priority || 'C') === p }))),
+    priority: c.id ? priSelect(c) : el('select', null, PRIS.map(p => el('option', { value: p, text: `${priName(p)} — ${CADENCE[p].label}`, selected: (c.priority || 'C') === p }))),
     contact_type: el('select', null, TYPES.map(t => el('option', { value: t, text: t, selected: (c.contact_type || 'Seller') === t }))),
     address: el('input', { value: v('address'), placeholder: '2121 Cornell St' }),
     city: el('input', { value: v('city'), placeholder: 'Sarasota' }),
@@ -2179,8 +2183,8 @@ function openBuyerForm(b = {}) {
 /* ---------- Prospects (owners not yet talked to) ---------- */
 const P = { county: localStorage.getItem('pCounty') || '', list: localStorage.getItem('pList') || '', lists: [], status: 'tocall', own: 'nopublic', q: '', page: 0, rows: [], total: 0, counts: [], loading: false, loaded: false, reqId: 0 }
 const P_PAGE = 50
-const P_STATUS = { tocall: ['New', 'Attempted'], never: ['New', 'Attempted'], today: null, later: ['Attempted'], reached: ['Reached'], bad: ['Bad data'], ni: ['Not interested'], dnc: ['Do not call'], converted: ['Converted'], inst: null, all: null }
-const P_STATUS_LABEL = { tocall: 'To call', never: 'Haven’t called', ownervm: 'Good # (left VM)', today: 'Called today', later: 'Retry later', reached: 'Reached', bad: 'Needs skip trace', ni: 'Not interested', dnc: 'Do not call', converted: 'Converted', inst: 'Institutional', all: 'All' }
+const P_STATUS = { tocall: ['New', 'Attempted'], never: ['New', 'Attempted'], today: null, later: ['Attempted'], reached: ['Reached'], bad: ['Bad data'], ni: ['Not interested'], dnc: ['Do not call'], converted: ['Converted'], onmkt: null, inst: null, all: null }
+const P_STATUS_LABEL = { tocall: 'To call', never: 'Haven’t called', ownervm: 'Good # (left VM)', today: 'Called today', later: 'Retry later', reached: 'Reached', bad: 'Needs skip trace', ni: 'Not interested', dnc: 'Do not call', converted: 'Converted', onmkt: 'On market', inst: 'Institutional', all: 'All' }
 const PHONE_BAD = ['Wrong number', 'Disconnected', 'Do not call']
 const P_OWN = { nopublic: ['Skip public/institutional', null], verified: ['Owner verified', null], unverified: ['Owner not verified yet', null], public: ['Public/institutional', null], all: ['Everyone', null] }
 const OWN_TAG = { 'Owner match': ['✓ owner', 'own-ok', 'County records list this person (or their family) as owner'], 'Company match': ['✓ company', 'own-ok', 'County records list their company as owner'], 'Different owner': ['owner differs', 'own-q', 'County records show a different owner name — confirm on the call'], 'Public/institution': ['public owner', 'own-x', 'Owned by a government, hospital, school or similar'], 'Not checked': ['not checked', 'own-q', 'Could not match this parcel in county records'], 'Not found': ['owner not found', 'own-q', 'Parcel not in county data — likely an office condo'], 'Out of market': ['out of market', 'own-x', 'Outside Florida'] }
@@ -2254,6 +2258,7 @@ async function loadProspects() {
     else if (P.status === 'ni') q = q.eq('any_ni', true)
     else if (P.status === 'dnc') q = q.eq('any_dnc', true)
     else if (P.status === 'converted') q = q.eq('on_contact', true)
+    else if (P.status === 'onmkt') q = q.eq('priority', 'M')
     else if (P.status === 'bad') q = q.eq('callable', 0).eq('all_bad', true)
   }
   // Owners with numbers to dial first; buildings with no live numbers sink to the bottom
@@ -2316,7 +2321,7 @@ function prospectsView() {
         const fuDue = b.callback_on && b.callback_on <= T
         const st = bStatus(b)
         return el('li', { class: 'item', onclick: () => openBuilding(b.id) },
-          b.priority ? el('span', { class: 'pri ' + b.priority, text: b.priority }) : el('span', { class: 'pstat ' + slug(st), title: st }),
+          b.priority ? el('span', { class: 'pri ' + b.priority, text: priTxt(b.priority), title: priName(b.priority) }) : el('span', { class: 'pstat ' + slug(st), title: st }),
           el('div', { class: 'who' },
             el('div', { class: 'name' }, bTitle(b), b.city ? el('span', { class: 'muted', style: 'font-weight:400', text: b.city }) : null,
               b.n_people > 1 ? el('span', { class: 'tag', text: `${b.n_people} owners` }) : null,
@@ -2728,7 +2733,7 @@ function personBlock(r, b, notes) {
   }
   return el('div', { class: 'person' + (r.status === 'Converted' ? ' converted' : '') },
     el('div', { class: 'ph-head' },
-      r.priority ? el('span', { class: 'pri ' + r.priority, text: r.priority }) : null,
+      r.priority ? el('span', { class: 'pri ' + r.priority, text: priTxt(r.priority), title: priName(r.priority) }) : null,
       el('b', { class: 'pname', text: r.owner_name }),
       r.title || r.role ? el('span', { class: 'muted', text: r.title || r.role }) : null,
       verifyTag(r.verified),
@@ -2739,15 +2744,15 @@ function personBlock(r, b, notes) {
     r.status === 'Converted' && r.converted_contact_id ? el('button', { class: 'btn small primary', style: 'margin:6px 0', onclick: () => openContact(r.converted_contact_id) }, 'Open contact card →') : null,
     r.status === 'Converted' ? null : el('div', { class: 'actions', style: 'margin:6px 0 2px' },
       el('span', { class: 'muted', style: 'font-size:12.5px', text: 'Tag:' }),
-      ['A', 'B', 'C'].map(p => el('button', { class: 'chip pri-chip' + (r.priority === p ? ' on' : ''), title: r.priority === p ? 'Remove tag' : `Tag as ${p}`, onclick: async e => {
+      PRIS.map(p => el('button', { class: 'chip pri-chip' + (r.priority === p ? ' on' : ''), title: r.priority === p ? 'Remove tag' : `Tag as ${priName(p)}`, onclick: async e => {
         e.currentTarget.disabled = true
         const v = r.priority === p ? null : p
         const { error } = await sb.from('prospects').update({ priority: v, updated_at: nowIso() }).eq('id', r.id)
         if (error) { toast(error.message); return }
         r.priority = v
         await openProspect(r.id); refreshProspects()
-        toast(v ? `${r.owner_name} tagged ${v}` : 'Tag removed')
-      } }, p))),
+        toast(v ? `${r.owner_name} tagged ${priName(v)}` : 'Tag removed')
+      } }, p === 'M' ? 'On market' : p))),
     phones.length ? phones.map(phoneRow) : el('p', { class: 'muted', style: 'margin:6px 0', text: 'No numbers — skip trace this person.' }),
     r.status === 'Converted' ? null : [
       el('div', { class: 'doc-add', style: 'grid-template-columns:1fr auto;margin-top:8px' }, newPhone,
@@ -2854,7 +2859,7 @@ async function setProspectStatus(r, status, outcome) {
 function openConvert(r, ph, { meeting } = {}) {
   const T = today()
   const defPri = r.priority || (meeting ? 'A' : 'B')
-  const pri = el('select', null, ['A', 'B', 'C'].map(p => el('option', { value: p, text: `${p} — ${CADENCE[p].label}`, selected: p === defPri })))
+  const pri = el('select', null, PRIS.map(p => el('option', { value: p, text: `${priName(p)} — ${CADENCE[p].label}`, selected: p === defPri })))
   const mDate = el('input', { type: 'date', value: ymd(addBusinessDays(T, 2)) })
   const mTime = el('input', { type: 'time', value: '10:00' })
   // Buildings this person is tied to — the one on screen first; a meeting is linked to the one you pick
@@ -2947,7 +2952,7 @@ function openSpoke(r, ph) {
   let who = 'owner'
   const defPri = r.priority || 'B'
   const notes = el('textarea', { rows: 4, placeholder: 'What did they say?', value: (BCTX.note && BCTX.note.value.trim()) || '' })
-  const pri = el('select', null, ['A', 'B', 'C'].map(p => el('option', { value: p, text: `${p} — ${CADENCE[p].label}`, selected: p === defPri })))
+  const pri = el('select', null, PRIS.map(p => el('option', { value: p, text: `${priName(p)} — ${CADENCE[p].label}`, selected: p === defPri })))
   const date = el('input', { type: 'date', value: ymd(addBusinessDays(T, 2)) })
   const time = el('input', { type: 'time', value: '' })
   const step = el('input', { placeholder: 'Next step — e.g. send comps, call back Wednesday' })
@@ -3696,7 +3701,7 @@ function meetingCard(v, { kindLabel } = {}) {
   const tel = telHref(c.phone), props = propsFor(c.id)
   return el('div', { class: 'card meetcard' },
     el('div', { class: 'mc-head' },
-      el('span', { class: 'pri ' + (c.priority || 'C'), text: c.priority || 'C' }),
+      el('span', { class: 'pri ' + (c.priority || 'C'), text: priTxt(c.priority || 'C'), title: priName(c.priority || 'C') }),
       el('div', { style: 'flex:1;min-width:0' },
         el('div', { class: 'name' }, el('b', { text: c.name }), c.contact_type ? el('span', { class: 'tag ' + c.contact_type, text: c.contact_type }) : null),
         el('div', { class: 'muted', style: 'font-size:13px', text: [c.company, fmt(v.talked_on, LONG) + (kindLabel ? ' · ' + kindLabel : '')].filter(Boolean).join(' · ') })),
@@ -3830,7 +3835,7 @@ function openMeetingForm({ contactId } = {}) {
   const nextDate = el('input', { type: 'date', value: ymd(addBusinessDays(T, 2)) })
   const nextTime = el('input', { type: 'time' })
   const nextStep = el('input', { placeholder: 'e.g. Deliver strategic analysis of the building' })
-  const pri = el('select', null, el('option', { value: '', text: 'Keep current' }), ['A', 'B', 'C'].map(p => el('option', { value: p, text: p })))
+  const pri = el('select', null, el('option', { value: '', text: 'Keep current' }), PRIS.map(p => el('option', { value: p, text: p })))
   const dateLbl = el('span', { text: 'Date you met' })
   const nextBox = el('div', { class: 'stack' },
     el('div', { class: 'row2' }, el('label', { class: 'f' }, 'Follow-up date', nextDate), el('label', { class: 'f' }, 'Time (optional)', nextTime)),
@@ -4164,7 +4169,7 @@ function holidayRow(h) {
   const mail = el('input', { placeholder: 'Mail to (address)', value: h.mail_to || c.address || '', onchange: e => save({ mail_to: e.target.value.trim() || null }) })
   return el('div', { class: 'card', style: 'padding:12px 14px' + (h.sent_on ? ';opacity:.65' : '') },
     el('div', { style: 'display:flex;align-items:center;gap:10px' },
-      el('span', { class: 'pri ' + (c.priority || 'C'), text: c.priority || 'C' }),
+      el('span', { class: 'pri ' + (c.priority || 'C'), text: priTxt(c.priority || 'C'), title: priName(c.priority || 'C') }),
       el('div', { style: 'flex:1;min-width:0;cursor:pointer', onclick: () => openContact(c.id) },
         el('b', { text: c.name }), c.contact_type ? el('span', { class: 'tag ' + c.contact_type, text: c.contact_type, style: 'margin-left:6px' }) : null,
         el('div', { class: 'muted', style: 'font-size:13px', text: [c.company, c.address].filter(Boolean).join(' · ') })),
@@ -4200,7 +4205,7 @@ function openHolidayPicker() {
     listBox.replaceChildren(rows.length ? el('ul', { class: 'list' }, rows.map(c => {
       const box = el('input', { type: 'checkbox', checked: picked.has(c.id), onclick: e => e.stopPropagation(), onchange: e => { e.target.checked ? picked.add(c.id) : picked.delete(c.id); count.textContent = picked.size ? `Add ${picked.size}` : 'Add' } })
       return el('li', { class: 'item', onclick: () => { box.checked = !box.checked; box.onchange({ target: box }) } }, box,
-        el('span', { class: 'pri ' + (c.priority || 'C'), text: c.priority || 'C' }),
+        el('span', { class: 'pri ' + (c.priority || 'C'), text: priTxt(c.priority || 'C'), title: priName(c.priority || 'C') }),
         el('div', { class: 'who' }, el('div', { class: 'name', text: c.name }), el('div', { class: 'sub', text: [c.company, c.address].filter(Boolean).join(' · ') })))
     })) : el('div', { class: 'empty', text: 'Everyone matching is already on the list.' }))
   }
