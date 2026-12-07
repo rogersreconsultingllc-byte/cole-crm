@@ -379,7 +379,7 @@ window.addEventListener('appinstalled', () => { INSTALL.prompt = null; toast('Co
 async function installApp() { const p = INSTALL.prompt; if (!p) return; p.prompt(); try { await p.userChoice } catch { } INSTALL.prompt = null; render({ soft: true }) }
 
 /* ---------- Shell ---------- */
-const TABS = [['today', 'Today'], ['contacts', 'Contacts'], ['prospects', 'Prospects'], ['pipeline', 'Pipeline'], ['map', 'Map'], ['calendar', 'Calendar'], ['buyers', 'Buyers'], ['meetings', 'Meetings'], ['notes', 'Notes'], ['holiday', 'Holiday notes'], ['kpis', 'KPIs'], ['caps', 'Cap Rates']]
+const TABS = [['today', 'Today'], ['contacts', 'Contacts'], ['prospects', 'Prospects'], ['pipeline', 'Pipeline'], ['map', 'Map'], ['calendar', 'Calendar'], ['buyers', 'Buyers'], ['meetings', 'Meetings'], ['notes', 'Notes'], ['holiday', 'Holiday notes'], ['kpis', 'KPIs'], ['caps', 'Cap Rates'], ['import', 'Import list']]
 function dueCount() { const T = ymd(today()); return S.contacts.filter(c => c.next_follow_up && c.next_follow_up <= T).length }
 
 // Layout: 'side' (sidebar, default), 'compact' (icon-only sidebar) or 'classic' (original top tabs) — picked in the Look panel
@@ -422,6 +422,7 @@ const ICONS = {
   notes: '<path d="M6 3.5h9l4 4v13H6z"/><path d="M15 3.5v4h4M9 12h7M9 15.5h7"/>',
   holiday: '<rect x="3.5" y="9" width="17" height="11.5" rx="1.5"/><path d="M12 9v11.5M3.5 13h17M12 9c-1.5-3.5-5.5-4-5.5-1.5S10 9 12 9zm0 0c1.5-3.5 5.5-4 5.5-1.5S14 9 12 9z"/>',
   kpis: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  import: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V17"/>',
   caps: '<path d="M19 5L5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>',
 }
 const ico = k => { const n = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); n.setAttribute('viewBox', '0 0 24 24'); n.setAttribute('class', 'ico'); n.setAttribute('aria-hidden', 'true'); n.innerHTML = ICONS[k] || ''; return n }
@@ -491,7 +492,7 @@ function render({ soft } = {}) {
   return finishRender({ soft, app, top, main, wrap: null })
 }
 function finishRender({ soft, app, top, main, wrap }) {
-  const view = { today: todayView, contacts: contactsView, prospects: prospectsView, pipeline: pipelineView, calendar: calendarView, map: mapView, buyers: buyersView, meetings: meetingsView, notes: notesView, holiday: holidayView, kpis: kpiView, caps: capView }[S.tab] || todayView
+  const view = { today: todayView, contacts: contactsView, prospects: prospectsView, pipeline: pipelineView, calendar: calendarView, map: mapView, buyers: buyersView, meetings: meetingsView, notes: notesView, holiday: holidayView, kpis: kpiView, caps: capView, import: importView }[S.tab] || todayView
   const active = document.activeElement
   const focused = soft && active && active.dataset && active.dataset.keep
   const caret = focused ? active.selectionStart : null
@@ -2970,12 +2971,17 @@ const IMPORT_FIELDS = [
   ['parcel_id', 'Parcel ID', /(parcel|apn|folio)/i],
   ['notes', 'Notes', /note/i],
 ]
-function openImport() {
+function openImport() { DRAWER.kind = null; showDrawer(importPanel({ inDrawer: true })) }
+// The import form — used in the drawer and on the "Import list" tab. Every import becomes a named call list on Prospects.
+function importPanel({ inDrawer } = {}) {
   const file = el('input', { type: 'file', accept: '.csv,text/csv' })
   const body = el('div', { class: 'stack' })
+  const listName = el('input', { placeholder: 'e.g. Pinellas office owners · Dec 2026', list: 'import-lists', 'data-keep': 'ilist' })
+  const known = el('datalist', { id: 'import-lists' }, (P.lists || []).map(l => el('option', { value: l.list_name })))
   const wrap = el('div', { class: 'stack' },
-    el('h2', { text: 'Import prospects' }),
+    inDrawer ? el('h2', { text: 'Import a list' }) : null,
     el('p', { class: 'muted', text: 'One owner per row. Any number of phone columns works (Phone 1, Phone 2, Mobile…). Excel: File → Save As → CSV. Owners whose number is already in your contacts are skipped, and duplicates are merged.' }),
+    el('label', { class: 'f' }, 'List name (shows in the Prospects list picker — type an existing name to add to that list)', listName, known),
     el('label', { class: 'f' }, 'CSV file', file), body)
   file.onchange = () => {
     const fl = file.files[0]; if (!fl) return
@@ -3001,7 +3007,8 @@ function openImport() {
       const map = Object.fromEntries(Object.entries(selects).map(([k, s]) => [k, s.value]).filter(([, v]) => v))
       if (!map.owner_name && !map.first_name && !map.company) { status.textContent = 'Pick the column with the owner name.'; go.disabled = false; return }
       const pcs = phoneBoxes.map(l => l.querySelector('input')).filter(i => i.checked).map(i => i.value)
-      try { await runImport(res.data, map, pcs, source.value.trim() || fname, status) } catch (x) { status.textContent = 'Import failed: ' + (x.message || x); go.disabled = false }
+      const ln = listName.value.trim() || fname.replace(/\.csv$/i, '')
+      try { await runImport(res.data, map, pcs, source.value.trim() || fname, status, ln) } catch (x) { status.textContent = 'Import failed: ' + (x.message || x); go.disabled = false }
     }
     body.replaceChildren(
       el('div', { class: 'muted', text: `${res.data.length.toLocaleString()} rows · ${cols.length} columns. Check the matches below.` }),
@@ -3011,10 +3018,9 @@ function openImport() {
       el('label', { class: 'f' }, 'Source (shown on each prospect)', source),
       status, el('div', { class: 'actions' }, go))
   }
-  DRAWER.kind = null
-  showDrawer(wrap)
+  return wrap
 }
-async function runImport(rows, map, phoneCols, source, status) {
+async function runImport(rows, map, phoneCols, source, status, listName = null) {
   const get = (r, k) => map[k] ? String(r[map[k]] ?? '').trim() : ''
   const batch = source + ' · ' + ymd(today())
   const d10 = v => String(v || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '')
@@ -3047,7 +3053,7 @@ async function runImport(rows, map, phoneCols, source, status) {
       mailing_address: get(r, 'mailing_address') || null, mailing_city: get(r, 'mailing_city') || null, mailing_state: get(r, 'mailing_state') || null, mailing_zip: get(r, 'mailing_zip') || null,
       email: get(r, 'email') || null, product_type: get(r, 'product_type') || null, building_sf: isNaN(sf) ? null : sf, year_built: isNaN(yb) ? null : yb,
       parcel_id: get(r, 'parcel_id') || null, notes: get(r, 'notes') || null, source, import_batch: batch,
-      status: phones.length ? 'New' : 'Bad data' } })
+      status: phones.length ? 'New' : 'Bad data', list_name: listName } })
   }
   const items = [...merged.values()]
   let done = 0, phonesAdded = 0
@@ -3064,8 +3070,9 @@ async function runImport(rows, map, phoneCols, source, status) {
     done += chunk.length; phonesAdded += ph.length
     status.textContent = `Imported ${done.toLocaleString()} of ${items.length.toLocaleString()}…`
   }
-  closeDrawer()
+  closeDrawer(); IMPORT.node = null; IMPORT.loaded = false
   Object.assign(P, { county: '', status: 'tocall', page: 0 })
+  if (listName) { P.list = listName; try { localStorage.setItem('pList', listName) } catch { } }
   await refreshProspects(); go('prospects')
   const extra = [skippedContact && `${skippedContact} already in contacts`, skippedDup && `${skippedDup} duplicates`, noName && `${noName} rows with no name`].filter(Boolean)
   toast(`Imported ${done.toLocaleString()} owners · ${phonesAdded.toLocaleString()} numbers` + (extra.length ? ` · skipped ${extra.join(', ')}` : ''))
@@ -4313,6 +4320,22 @@ async function runCapImport(rows, map, status, out) {
   closeDrawer(); CAP.src = 'all'; loadCap(true)
 }
 
+/* ---------- Import list tab ---------- */
+const IMPORT = { node: null, loaded: false }
+function importView() {
+  if (!IMPORT.loaded) { IMPORT.loaded = true; sb.rpc('prospect_list_names').then(({ data }) => { if (!data) return; P.lists = data
+    document.getElementById('import-lists')?.replaceChildren(...data.map(l => el('option', { value: l.list_name }))); if (S.tab === 'import') render({ soft: true }) }) }
+  if (!IMPORT.node) IMPORT.node = importPanel() // kept across live refreshes so a half-finished import isn't wiped
+  const lists = P.lists || []
+  return el('div', null,
+    el('div', { class: 'head' }, el('div', null, el('h1', { text: 'Import list' }), el('p', { class: 'muted', text: 'Upload a CSV of owners — it lands on Prospects as its own call list' }))),
+    el('div', { class: 'card', style: 'padding:20px 22px' }, IMPORT.node),
+    lists.length ? el('div', null,
+      el('div', { class: 'section-title', text: 'Your lists' }),
+      el('div', { class: 'card' }, el('ul', { class: 'list' }, lists.map(l => el('li', { class: 'item', onclick: () => { P.list = l.list_name; try { localStorage.setItem('pList', l.list_name) } catch { } ; Object.assign(P, { page: 0 }); refreshProspects(); go('prospects') } },
+        el('div', { class: 'who' }, el('div', { class: 'name', text: l.list_name }), el('div', { class: 'sub', text: `${Number(l.to_call).toLocaleString()} to call · ${Number(l.total).toLocaleString()} buildings` })),
+        el('span', { class: 'muted', text: 'Open ›' })))))) : null)
+}
 boot()
 
 // Dev-only hook for testing Call Mode without signing in (removed from production builds)
