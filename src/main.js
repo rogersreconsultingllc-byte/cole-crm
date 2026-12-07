@@ -2485,8 +2485,9 @@ function blockQueue(tries = 0) {
   BLOCK.cd = setInterval(() => {
     n--; if (n > 0) return tick()
     clearInterval(BLOCK.cd)
-    // Chrome only opens Webex shortly after a click — if that window has passed, wait for Enter / a click instead
-    if (navigator.userActivation && !navigator.userActivation.isActive) waitForKey(); else blockDial(nx)
+    // Always try to dial on its own; if Webex doesn't open (Chrome sometimes wants a click first), fall back to Enter / Dial
+    blockDial(nx)
+    setTimeout(() => { if (BLOCK.on && BLOCK.cur === nx && !BLOCK.away && !BLOCK.sheet && document.hasFocus()) { BLOCK.cur = null; BLOCK.dials--; BLOCK.ready = nx; waitForKey() } }, 3500)
   }, 1000)
 }
 function blockDial(nx) {
