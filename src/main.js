@@ -2179,8 +2179,8 @@ function openBuyerForm(b = {}) {
 /* ---------- Prospects (owners not yet talked to) ---------- */
 const P = { county: localStorage.getItem('pCounty') || '', list: localStorage.getItem('pList') || '', lists: [], status: 'tocall', own: 'nopublic', q: '', page: 0, rows: [], total: 0, counts: [], loading: false, loaded: false, reqId: 0 }
 const P_PAGE = 50
-const P_STATUS = { tocall: ['New', 'Attempted'], never: ['New', 'Attempted'], today: null, later: ['Attempted'], reached: ['Reached'], bad: ['Bad data'], ni: ['Not interested'], dnc: ['Do not call'], converted: ['Converted'], all: null }
-const P_STATUS_LABEL = { tocall: 'To call', never: 'Haven’t called', ownervm: 'Good # (left VM)', today: 'Called today', later: 'Retry later', reached: 'Reached', bad: 'Needs skip trace', ni: 'Not interested', dnc: 'Do not call', converted: 'Converted', all: 'All' }
+const P_STATUS = { tocall: ['New', 'Attempted'], never: ['New', 'Attempted'], today: null, later: ['Attempted'], reached: ['Reached'], bad: ['Bad data'], ni: ['Not interested'], dnc: ['Do not call'], converted: ['Converted'], inst: null, all: null }
+const P_STATUS_LABEL = { tocall: 'To call', never: 'Haven’t called', ownervm: 'Good # (left VM)', today: 'Called today', later: 'Retry later', reached: 'Reached', bad: 'Needs skip trace', ni: 'Not interested', dnc: 'Do not call', converted: 'Converted', inst: 'Institutional', all: 'All' }
 const PHONE_BAD = ['Wrong number', 'Disconnected', 'Do not call']
 const P_OWN = { nopublic: ['Skip public/institutional', null], verified: ['Owner verified', null], unverified: ['Owner not verified yet', null], public: ['Public/institutional', null], all: ['Everyone', null] }
 const OWN_TAG = { 'Owner match': ['✓ owner', 'own-ok', 'County records list this person (or their family) as owner'], 'Company match': ['✓ company', 'own-ok', 'County records list their company as owner'], 'Different owner': ['owner differs', 'own-q', 'County records show a different owner name — confirm on the call'], 'Public/institution': ['public owner', 'own-x', 'Owned by a government, hospital, school or similar'], 'Not checked': ['not checked', 'own-q', 'Could not match this parcel in county records'], 'Not found': ['owner not found', 'own-q', 'Parcel not in county data — likely an office condo'], 'Out of market': ['out of market', 'own-x', 'Outside Florida'] }
@@ -2215,7 +2215,7 @@ async function loadProspectCounts() {
   P.lists = lists || []
   if (P.list && P.lists.length && !P.lists.some(l => l.list_name === P.list)) { P.list = ''; try { localStorage.removeItem('pList') } catch { } }
   // Buildings where nobody has been dialed yet — shown on the "Haven't called" tab
-  let nq = sb.from('prospect_building_list').select('id', { count: 'exact', head: true }).gt('callable', 0).eq('attempts', 0).neq('best_rank', 4).eq('on_contact', false)
+  let nq = sb.from('prospect_building_list').select('id', { count: 'exact', head: true }).gt('callable', 0).eq('attempts', 0).neq('best_rank', 4).eq('on_contact', false).eq('institutional', false)
   if (P.county) nq = P.county === 'Unknown' ? nq.is('county', null) : nq.eq('county', P.county)
   if (P.list) nq = nq.eq('list_name', P.list)
   const { count } = await nq
@@ -2242,7 +2242,9 @@ async function loadProspects() {
   } else {
     q = applyBuildingFilters(q)
     // A building that's already on one of your contact cards (anyone on it converted, or it's a contact's property) leaves the calling tabs
-    if (P.status !== 'converted') q = q.eq('on_contact', false)
+    if (P.status !== 'converted' && P.status !== 'inst' && P.status !== 'all') q = q.eq('on_contact', false)
+    // Institutional owners (REITs, health systems, funds…) you've flagged stay off every calling tab
+    if (P.status === 'inst') q = q.eq('institutional', true); else if (P.status !== 'all') q = q.eq('institutional', false)
     if (P.status === 'tocall') q = q.gt('callable', 0).lte('next_due', T0)
     else if (P.status === 'never') q = q.gt('callable', 0).eq('attempts', 0)
     else if (P.status === 'ownervm') q = q.eq('has_owner_vm', true)
@@ -2428,7 +2430,7 @@ window.addEventListener('focus', callModeBack); document.addEventListener('visib
 const BLOCK = { on: false, start: 0, dials: 0, talks: 0, cur: null, away: false, paused: false, cd: null, tick: null, bar: null, sheet: false }
 const fmtDur = ms => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${pad(s % 60)}` }
 function blockNextPhone() {
-  const b = BCTX.b; if (!b) return null
+  const b = BCTX.b; if (!b || b.institutional) return null
   const people = bPeople(b).filter(r => ['New', 'Attempted'].includes(r.status))
     .sort((x, y) => (VER_ORDER[x.verified] ?? 2) - (VER_ORDER[y.verified] ?? 2))
   for (const r of people) {
@@ -2578,6 +2580,17 @@ document.addEventListener('keydown', e => {
   const n = parseInt(e.key); if (!n) return
   const b = document.querySelectorAll('.blocksheet .bs-btn')[n - 1]; if (b) { e.preventDefault(); b.click() }
 })
+async function toggleInstitutional(b, btn) {
+  if (btn) btn.disabled = true
+  const v = !b.institutional
+  const { error } = await sb.from('prospect_buildings').update({ institutional: v, updated_at: nowIso() }).eq('id', b.id)
+  if (error) { toast(error.message); if (btn) btn.disabled = false; return }
+  b.institutional = v
+  toast(v ? `${bTitle(b)} marked institutional — off your calling tabs` : `${bTitle(b)} is back in your calling tabs`)
+  refreshProspects()
+  if (v && BLOCK.on && BLOCK.cur?.b?.id === b.id) { /* finish this call normally; the block skips it after */ }
+  if (BCTX.id === b.id) openBuilding(b.id, { back: true })
+}
 function buildingDetail(b) {
   const all = bPeople(b)
   // Hidden here: removed people, and anyone verified on another building but not on this one's LLC/county records
@@ -2597,7 +2610,9 @@ function buildingDetail(b) {
     el('div', { class: 'dhead' }, el('span', { class: 'bicon', text: '🏢' }), el('h2', { text: bTitle(b) })),
     el('div', { class: 'actions', style: 'margin-top:6px' },
       el('a', { href: mapsHref(addr), target: '_blank', rel: 'noopener', text: [b.property_name ? b.address : null, b.city, b.county ? b.county + ' County' : null].filter(Boolean).join(' · ') || addr }),
-      paButton(b, { cls: 'btn small' })),
+      paButton(b, { cls: 'btn small' }),
+      el('button', { class: 'btn small' + (b.institutional ? ' on' : ''), title: b.institutional ? 'Put it back in your calling tabs' : 'Institutional owner — take it off your calling tabs and the call block', onclick: e => toggleInstitutional(b, e.currentTarget) }, b.institutional ? '🏛 Institutional ✓' : '🏛 Mark institutional')),
+    b.institutional ? el('div', { class: 'note-bar', text: 'Marked institutional — hidden from your calling tabs and call blocks. Find it under Prospects → Institutional.' }) : null,
     debtStrip(b),
     b.debt ? el('div', { class: 'seg btabs', style: 'margin:10px 0 2px' },
       [['call', 'Owners & calls'], ['debt', '🏦 Debt & loan']].map(([k, label]) => el('button', { class: BCTX.tab === k ? 'on' : '', 'data-btab': k, onclick: () => setBTab(k) }, label))) : null,

@@ -1215,3 +1215,4 @@ body:has(.drawer) .tpanel { right: calc(min(560px, 100%) + 16px); }
 .cy-y { font-size: 10.5px; letter-spacing: .16em; color: var(--muted); }
 .cy b { font-family: var(--serif); font-size: 34px; font-weight: 400; line-height: 1.1; }
 .cy span { font-size: 12px; }
+.note-bar { margin: 8px 0 2px; padding: 8px 12px; border-radius: 10px; font-size: 12.5px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--ink); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
