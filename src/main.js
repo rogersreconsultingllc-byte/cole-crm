@@ -2215,7 +2215,7 @@ async function loadProspectCounts() {
   P.lists = lists || []
   if (P.list && P.lists.length && !P.lists.some(l => l.list_name === P.list)) { P.list = ''; try { localStorage.removeItem('pList') } catch { } }
   // Buildings where nobody has been dialed yet — shown on the "Haven't called" tab
-  let nq = sb.from('prospect_building_list').select('id', { count: 'exact', head: true }).gt('callable', 0).eq('attempts', 0).neq('best_rank', 4)
+  let nq = sb.from('prospect_building_list').select('id', { count: 'exact', head: true }).gt('callable', 0).eq('attempts', 0).neq('best_rank', 4).eq('on_contact', false)
   if (P.county) nq = P.county === 'Unknown' ? nq.is('county', null) : nq.eq('county', P.county)
   if (P.list) nq = nq.eq('list_name', P.list)
   const { count } = await nq
@@ -2241,6 +2241,8 @@ async function loadProspects() {
     if (P.list) q = q.eq('list_name', P.list) // searching inside a call list stays inside it
   } else {
     q = applyBuildingFilters(q)
+    // A building that's already on one of your contact cards (anyone on it converted, or it's a contact's property) leaves the calling tabs
+    if (P.status !== 'converted') q = q.eq('on_contact', false)
     if (P.status === 'tocall') q = q.gt('callable', 0).lte('next_due', T0)
     else if (P.status === 'never') q = q.gt('callable', 0).eq('attempts', 0)
     else if (P.status === 'ownervm') q = q.eq('has_owner_vm', true)
@@ -2249,7 +2251,7 @@ async function loadProspects() {
     else if (P.status === 'reached') q = q.eq('any_reached', true)
     else if (P.status === 'ni') q = q.eq('any_ni', true)
     else if (P.status === 'dnc') q = q.eq('any_dnc', true)
-    else if (P.status === 'converted') q = q.eq('any_converted', true)
+    else if (P.status === 'converted') q = q.eq('on_contact', true)
     else if (P.status === 'bad') q = q.eq('callable', 0).eq('all_bad', true)
   }
   // Owners with numbers to dial first; buildings with no live numbers sink to the bottom
