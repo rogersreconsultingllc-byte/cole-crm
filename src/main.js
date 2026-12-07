@@ -1402,7 +1402,7 @@ function stopRec() {
 function closeListen() { stopRec(); LISTEN.node?.remove(); LISTEN.node = null; document.body.classList.remove('listening') }
 function openListen(c, { dial = false, listen = false } = {}) {
   closeListen()
-  LISTEN.c = c; LISTEN.finals = []; LISTEN.interim = ''; LISTEN.started = 0
+  LISTEN.c = c; LISTEN.finals = []; LISTEN.interim = ''; LISTEN.started = 0; LISTEN.timed = false
   const node = el('div', { class: 'listen' })
   LISTEN.node = node; document.body.append(node); document.body.classList.add('listening')
   paintCall(node, c)
@@ -1509,6 +1509,7 @@ function outcomeNote(outcome, body, when) {
 }
 
 function paintReview(node, c) {
+  { const st = LISTEN.dialedAt || LISTEN.started; if (st && !LISTEN.timed) { LISTEN.timed = true; logCallTime('call', st, Date.now(), { contact_id: c.id }) } }
   LISTEN.view = 'review'; LISTEN.dialedAt = 0
   const T = today()
   const r = parseCall(LISTEN.finals, { priority: c.priority || 'C' })
@@ -2433,6 +2434,7 @@ function startBlock() {
 function endBlock() {
   if (!BLOCK.on) return
   const msg = `Call block done · ${BLOCK.dials} dials · ${BLOCK.talks} talked · ${fmtDur(blockElapsed())}`
+  { const sec = blockElapsed(); if (sec >= 3000) sb.from('call_time').insert({ kind: 'block', started_at: new Date(BLOCK.start).toISOString(), seconds: Math.round(sec / 1000), dials: BLOCK.dials }).then(({ error }) => { if (!error && KPI.time) { KPI.time.push({ kind: 'block', started_at: new Date(BLOCK.start).toISOString(), seconds: Math.round(sec / 1000) }); KIDX = null } }) }
   clearInterval(BLOCK.tick); clearInterval(BLOCK.cd); closeBlockSheet()
   Object.assign(BLOCK, { on: false, cur: null, paused: false }); paintBlockBar(); hideProspectTalking(); toast(msg)
 }
@@ -2469,7 +2471,7 @@ function blockDial(nx) {
   if (!BLOCK.on) return
   if (nx.b && BCTX.id !== nx.b.id) { BLOCK.ready = null; clearInterval(BLOCK.cd); return blockQueue() } // screen moved on — re-check before dialing
   BLOCK.ready = null; clearInterval(BLOCK.cd)
-  BLOCK.cur = nx; BLOCK.dials++; BLOCK.away = false; BLOCK.dialedAt = Date.now()
+  BLOCK.cur = nx; BLOCK.dials++; BLOCK.away = false; BLOCK.dialedAt = Date.now(); BLOCK.backAt = 0
   document.querySelectorAll('.pphone.calling').forEach(n => n.classList.remove('calling'))
   ;[...document.querySelectorAll('.drawer .pphone a.tel')].find(a => a.getAttribute('href') === telHref(nx.ph.phone))?.closest('.pphone')?.classList.add('calling')
   location.href = telHref(nx.ph.phone)
@@ -2480,10 +2482,10 @@ function blockDial(nx) {
 }
 // Coming back to the CRM after the call = hung up
 window.addEventListener('blur', () => { if (BLOCK.on && BLOCK.cur && !BLOCK.sheet) BLOCK.away = true })
-const backFromCall = () => { if (BLOCK.on && BLOCK.cur && BLOCK.away && !BLOCK.sheet && document.visibilityState === 'visible') { BLOCK.away = false; setTimeout(blockOutcome, 150) } }
+const backFromCall = () => { if (BLOCK.on && BLOCK.cur && BLOCK.away && !BLOCK.sheet && document.visibilityState === 'visible') { BLOCK.away = false; BLOCK.backAt = Date.now(); setTimeout(blockOutcome, 150) } }
 window.addEventListener('focus', backFromCall)
 window.addEventListener('blur', () => { if (!BLOCK.on && SINGLE.cur && !BLOCK.sheet) SINGLE.away = true })
-const backFromSingle = () => { if (!BLOCK.on && SINGLE.cur && SINGLE.away && !BLOCK.sheet && document.visibilityState === 'visible' && Date.now() - SINGLE.at > 4000) { SINGLE.away = false; setTimeout(() => blockOutcome(SINGLE.cur), 150) } }
+const backFromSingle = () => { if (!BLOCK.on && SINGLE.cur && SINGLE.away && !BLOCK.sheet && document.visibilityState === 'visible' && Date.now() - SINGLE.at > 4000) { SINGLE.away = false; SINGLE.backAt = Date.now(); setTimeout(() => blockOutcome(SINGLE.cur), 150) } }
 window.addEventListener('focus', backFromSingle); document.addEventListener('visibilitychange', backFromSingle)
 document.addEventListener('visibilitychange', backFromCall)
 const BLOCK_OUTCOMES = [
@@ -2502,6 +2504,7 @@ function blockOutcome(single) {
   note.value = (BCTX.note && BCTX.note.value.trim()) || (PL.ph === ph.id ? plSummary() : '')
   const pick = async (outcome, status) => {
     closeBlockSheet()
+    { const st = inBlock ? BLOCK.dialedAt : SINGLE.at, bk = inBlock ? BLOCK.backAt : SINGLE.backAt; logCallTime('call', st, bk && bk > st ? bk : Date.now(), { prospect_id: r.id }) }
     if (!inBlock) { SINGLE.cur = null; await recordAttempt(r, ph, outcome, status, note.value.trim()); hideProspectTalking(); return }
     BLOCK.cur = null
     paintBlockBar(`Logging ${outcome.toLowerCase()}…`)
@@ -2660,7 +2663,7 @@ function personBlock(r, b, notes) {
     const lastNote = (r.prospect_calls || []).filter(c => c.phone_id === ph.id && c.notes).sort((a, c) => String(c.called_at).localeCompare(String(a.called_at)))[0]
     return el('div', { class: 'pphone' + (PHONE_BAD.includes(ph.status) ? ' dead' : '') },
       el('div', { class: 'pp-top' },
-        el('a', { class: 'tel', href: telHref(ph.phone), onclick: () => { plArm(ph); const who = BCTX.b ? bPeople(BCTX.b).find(x => (x.prospect_phones || []).some(y => y.id === ph.id)) : null; showProspectTalking(who, BCTX.b); if (!BLOCK.on && who) Object.assign(SINGLE, { cur: { r: who, ph, b: BCTX.b }, away: false, at: Date.now() }) }, text: ph.phone }),
+        el('a', { class: 'tel', href: telHref(ph.phone), onclick: () => { plArm(ph); const who = BCTX.b ? bPeople(BCTX.b).find(x => (x.prospect_phones || []).some(y => y.id === ph.id)) : null; showProspectTalking(who, BCTX.b); if (!BLOCK.on && who) Object.assign(SINGLE, { cur: { r: who, ph, b: BCTX.b }, away: false, at: Date.now(), backAt: 0 }) }, text: ph.phone }),
         ph.phone_type ? el('span', { class: 'muted', text: ph.phone_type }) : null,
         el('span', { class: 'ptag ' + slug(ph.status), text: ph.status }),
         ph.attempts ? el('span', { class: 'muted', style: 'font-size:12px', text: `${ph.attempts}×${ph.last_called_at ? ' · last ' + fmt(ph.last_called_at.slice(0, 10)) : ''}` }) : null),
@@ -2721,7 +2724,7 @@ function personBlock(r, b, notes) {
 async function recordAttempt(r, ph, outcome, phoneStatus, note, opts = {}) {
   if (!note && PL.ph === ph.id) note = plSummary()
   if (PL.ph === ph.id || PL.armed === ph.id) { plStop(); PL.finals = []; PL.interim = ''; PL.ph = null; PL.armed = null }
-  if (!BLOCK.on) { hideProspectTalking(); if (SINGLE.cur?.ph?.id === ph.id) SINGLE.cur = null }
+  if (!BLOCK.on) { hideProspectTalking(); if (SINGLE.cur?.ph?.id === ph.id) { if (!BLOCK.sheet) logCallTime('call', SINGLE.at, SINGLE.backAt > SINGLE.at ? SINGLE.backAt : Date.now(), { prospect_id: r.id }); SINGLE.cur = null } }
   const now = nowIso(), T = today()
   const phones = (r.prospect_phones || []).map(x => x.id === ph.id ? { ...x, status: phoneStatus, last_called_at: now } : x)
   const liveLeft = phones.filter(x => !PHONE_BAD.includes(x.status))
@@ -2741,7 +2744,7 @@ async function recordAttempt(r, ph, outcome, phoneStatus, note, opts = {}) {
   const fromDrawerInBlock = !opts.block && BLOCK.on && BLOCK.cur?.ph?.id === ph.id
   if (opts.block || fromDrawerInBlock) {
     toast(msg); refreshProspects(); if (BCTX.id) await openBuilding(BCTX.id, { back: true })
-    if (fromDrawerInBlock) { closeBlockSheet(); BLOCK.cur = null; hideProspectTalking(); blockQueue() }
+    if (fromDrawerInBlock) { logCallTime('call', BLOCK.dialedAt, BLOCK.backAt > BLOCK.dialedAt ? BLOCK.backAt : Date.now(), { prospect_id: r.id }); closeBlockSheet(); BLOCK.cur = null; hideProspectTalking(); blockQueue() }
     return
   }
   // Every number for every owner on this building tried today (or dead)? Move straight to the next building.
@@ -3217,11 +3220,19 @@ function meetingRepeats() { // conversation ids that are just a reschedule of a 
   _MREP = { key, ids }; return ids
 }
 const pendingMeeting = contactId => walkMeetings(S.convos.filter(v => v.contact_id === contactId)).pending
-const KPI = { week: null, calls: null, loading: false, from: null }
+const KPI = { week: null, calls: null, loading: false, from: null, time: null }
+// Time on the phone: one row per call (dial → hang-up) and one per call block session
+function logCallTime(kind, startMs, endMs, extra = {}) {
+  const sec = Math.round((endMs - startMs) / 1000)
+  if (!startMs || sec < 3 || (kind === 'call' && sec > 90 * 60)) return
+  const row = { kind, started_at: new Date(startMs).toISOString(), seconds: sec, ...extra }
+  sb.from('call_time').insert(row).then(({ error }) => { if (!error && KPI.time) { KPI.time.push(row); KIDX = null } })
+}
+const fmtHM = sec => { sec = Math.round(sec || 0); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60); return h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m` }
 const KPI_METRICS = [
   ['dials', 'Calls (working #s)'], ['total', 'Total dials (incl. bad #s)'], ['people', 'Owners dialed'], ['connects', 'Conversations'], ['rate', 'Contact rate'],
   ['vm', 'Voicemails left'], ['bad', 'Bad numbers'], ['mset', 'Meetings set'], ['mheld', 'Meetings attended'], ['m2', '2nd meetings'],
-  ['bov', 'Proposals (strategic analyses)'], ['listing', 'Exclusives'], ['newc', 'New contacts'], ['texts', 'People texted'], ['textin', 'Text replies'],
+  ['bov', 'Proposals (strategic analyses)'], ['listing', 'Exclusives'], ['newc', 'New contacts'], ['texts', 'People texted'], ['textin', 'Text replies'], ['talktime', 'Time on calls'], ['blocktime', 'Call block time'],
 ]
 function _unusedKpiTargets() { let t = {}; try { t = JSON.parse(localStorage.getItem('kpiTargets') || '{}') } catch { } ; return Object.fromEntries(KPI_METRICS.map(([k, , d]) => [k, t[k] ?? d])) }
 const monday = d => { const x = new Date(d); const w = (x.getDay() + 6) % 7; x.setDate(x.getDate() - w); x.setHours(0, 0, 0, 0); return x }
@@ -3243,6 +3254,8 @@ async function loadKpiCalls(from) {
     if (error) { toast(error.message); break }
     rows.push(...data); if (data.length < 1000) break
   }
+  const { data: tm } = await sb.from('call_time').select('kind, started_at, seconds').gte('started_at', new Date(from.getTime() - 864e5).toISOString()).limit(5000)
+  KPI.time = tm || []
   KPI.calls = rows; KPI.from = from; KPI.loading = false; KPI.at = Date.now(); KPI.maxId = rows.length ? rows[rows.length - 1].id : 0
   if (S.tab === 'kpis') render({ soft: true })
 }
@@ -3252,13 +3265,14 @@ const nyDay = ts => _nyFmt.format(new Date(ts))
 let KIDX = null
 function kpiIndex() {
   const last = S.convos[S.convos.length - 1]
-  const key = `${(KPI.calls || []).length}|${KPI.maxId || 0}|${S.convos.length}|${last?.id || 0}|${S.contacts.length}`
+  const key = `${(KPI.calls || []).length}|${KPI.maxId || 0}|${S.convos.length}|${last?.id || 0}|${S.contacts.length}|${(KPI.time || []).length}`
   if (KIDX && KIDX.key === key) return KIDX
-  const calls = new Map(), convos = new Map(), newc = new Map()
+  const calls = new Map(), convos = new Map(), newc = new Map(), time = new Map()
+  for (const t of KPI.time || []) { const d = nyDay(t.started_at), x = time.get(d) || time.set(d, { call: 0, block: 0 }).get(d); x[t.kind] += t.seconds }
   for (const c of KPI.calls || []) { const d = c._d || (c._d = nyDay(c.called_at)); (calls.get(d) || calls.set(d, []).get(d)).push(c) }
   for (const v of S.convos) (convos.get(v.talked_on) || convos.set(v.talked_on, []).get(v.talked_on)).push(v)
   for (const c of S.contacts) if (c.created_at) { const d = nyDay(c.created_at); newc.set(d, (newc.get(d) || 0) + 1) }
-  KIDX = { key, calls, convos, newc, memo: new Map() }
+  KIDX = { key, calls, convos, newc, time, memo: new Map() }
   return KIDX
 }
 function kpiDay(day) {
@@ -3291,6 +3305,7 @@ function kpiDay(day) {
   }
   m.m2 = repeatMeetings().filter(r => r.v.talked_on === day).length // set or held with someone already met
   m.newc = idx.newc.get(day) || 0
+  const tt = idx.time.get(day); m.talktime = tt?.call || 0; m.blocktime = tt?.block || 0
   m.people = ppl.size
   idx.memo.set(day, m)
   return { ...m }
@@ -3313,7 +3328,7 @@ function kpiView() {
   const prev = (() => { const d = new Date(wk); d.setDate(d.getDate() - 7); return kpiSum(dayList(d, 7)) })()
   const isThis = +wk === +thisMon
   const elapsed = isThis ? Math.min(5, Math.max(1, ((today().getDay() + 6) % 7) + 1)) : 5
-  const fmtv = (k, v) => k === 'rate' ? pct(v || 0) : (v || 0).toLocaleString()
+  const fmtv = (k, v) => k === 'rate' ? pct(v || 0) : (k === 'talktime' || k === 'blocktime') ? fmtHM(v) : (v || 0).toLocaleString()
   // gold = game goal, green = target, yellow = floor, red = below floor (pro-rated by weekday for the current week)
   const status = (k, v) => {
     const g = WEEK_GOALS[k]; if (!g) return ''
@@ -3328,9 +3343,9 @@ function kpiView() {
       el('div', { class: 'kpi-v', text: fmtv(k, v) }),
       el('div', { class: 'kpi-s' },
         WEEK_GOALS[k] ? el('span', { text: WEEK_GOALS[k].map((g, i) => `${TIER[i]} ${+g.toFixed(1)}`).join(' · ') }) : null,
-        el('span', { class: 'muted', text: `${k === 'rate' ? (d >= 0 ? '+' : '') + (d * 100).toFixed(1) + ' pts' : (d >= 0 ? '+' : '') + d} vs last wk` })))
+        el('span', { class: 'muted', text: `${k === 'rate' ? (d >= 0 ? '+' : '') + (d * 100).toFixed(1) + ' pts' : (k === 'talktime' || k === 'blocktime') ? (d >= 0 ? '+' : '−') + fmtHM(Math.abs(d)) : (d >= 0 ? '+' : '') + d} vs last wk` })))
   })
-  const rowsDef = [['dials', 'Dials (working #s)'], ['total', 'Total dials (incl. bad #s)'], ['people', 'Owners dialed'], ['connects', 'Conversations'], ['rate', 'Contact rate'], ['vm', 'Voicemails'], ['na', 'No answer'], ['bad', 'Bad numbers'], ['mset', 'Meetings set'], ['mheld', 'Meetings held'], ['m2', '2nd meetings'], ['bov', 'Analyses delivered'], ['listing', 'Listings'], ['newc', 'New contacts'], ['texts', 'People texted'], ['textin', 'Text replies']]
+  const rowsDef = [['dials', 'Dials (working #s)'], ['total', 'Total dials (incl. bad #s)'], ['people', 'Owners dialed'], ['connects', 'Conversations'], ['rate', 'Contact rate'], ['vm', 'Voicemails'], ['na', 'No answer'], ['bad', 'Bad numbers'], ['mset', 'Meetings set'], ['mheld', 'Meetings held'], ['m2', '2nd meetings'], ['bov', 'Analyses delivered'], ['listing', 'Listings'], ['newc', 'New contacts'], ['texts', 'People texted'], ['textin', 'Text replies'], ['talktime', 'Time on calls'], ['blocktime', 'Call block time']]
   const perDay = weekDays.map(d => { const m = kpiDay(d); m.rate = m.dials ? m.connects / m.dials : 0; return m })
   const daily = el('table', { class: 'kpi-table' },
     el('thead', null, el('tr', null, el('th', { text: '' }), weekDays.map(d => el('th', { text: fmt(d, { weekday: 'short', month: 'numeric', day: 'numeric' }) })), el('th', { text: 'Week' }))),
