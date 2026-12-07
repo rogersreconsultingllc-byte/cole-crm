@@ -3343,9 +3343,9 @@ function kpiDay(day) {
     if (ck) { m.mcancel++; if (!seen.has(v.contact_id + '|' + ck)) { seen.add(v.contact_id + '|' + ck); m[ck]++ } continue }
     const k = convKind(v.notes), key = v.contact_id + '|' + k
     if (k === 'mset' && meetingRepeats().has(v.id)) continue // rescheduled time for a meeting already counted
-    if (k === 'mset' && isTalkMeeting(v.notes) && !seen.has(v.contact_id + '|talk')) { seen.add(v.contact_id + '|talk'); m.dials++; m.connects++; ppl.add('c' + v.contact_id) }
+    if (k === 'mset' && isTalkMeeting(v.notes) && !seen.has(v.contact_id + '|talk')) { seen.add(v.contact_id + '|talk'); m.dials++; m.total++; m.connects++; ppl.add('c' + v.contact_id) }
     if (seen.has(key)) continue; seen.add(key)
-    if (['talk', 'na', 'vm', 'dial'].includes(k)) { m.dials++; ppl.add('c' + v.contact_id) }
+    if (['talk', 'na', 'vm', 'dial'].includes(k)) { m.dials++; m.total++; ppl.add('c' + v.contact_id) } // contact calls count in both dials and total
     if (k === 'talk') m.connects++
     else if (k === 'vm') m.vm++
     else if (k === 'na') m.na++
