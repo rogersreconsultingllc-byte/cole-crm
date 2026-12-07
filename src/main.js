@@ -3529,6 +3529,8 @@ function meetingCard(v, { kindLabel } = {}) {
       el('div', { class: 'actions' },
         el('button', { class: 'btn small', onclick: e => removeMeeting(v, 'no-show', e.currentTarget) }, 'They didn’t show'),
         el('button', { class: 'btn small', onclick: e => removeMeeting(v, 'cancelled', e.currentTarget) }, 'It was cancelled'),
+        el('button', { class: 'btn small', onclick: e => removeMeeting(v, 'duplicate', e.currentTarget) }, 'Duplicate'),
+        el('button', { class: 'btn small', onclick: e => removeMeeting(v, 'just because', e.currentTarget) }, 'Just because'),
         el('button', { class: 'btn small ghost', onclick: e => e.currentTarget.closest('.mc-remove').classList.add('hidden') }, 'Keep it'))))
 }
 // Take a meeting off the Meetings tab (no-show or cancelled): the note is rewritten to "Meeting no-show/cancelled — …"
@@ -3541,9 +3543,10 @@ async function removeMeeting(v, reason, btn) {
   // Same meeting logged more than once that day, plus any older-style "Meeting set" rows that were just reschedules of it
   const reps = meetingRepeats()
   const mine = S.convos.filter(x => x.contact_id === c.id).sort((a, b) => String(a.talked_on).localeCompare(String(b.talked_on)) || a.id - b.id)
-  const ids = new Set(mine.filter(x => x.talked_on === v.talked_on && convKind(x.notes) === kind).map(x => x.id))
+  const dup = reason === 'duplicate' // a duplicate takes off just this entry; the real meeting stays
+  const ids = new Set(dup ? [] : mine.filter(x => x.talked_on === v.talked_on && convKind(x.notes) === kind).map(x => x.id))
   ids.add(v.id)
-  if (kind === 'mset') {
+  if (kind === 'mset' && !dup) {
     for (const x of mine) {
       if (x.talked_on < v.talked_on || (x.talked_on === v.talked_on && x.id <= v.id)) continue
       const k = convKind(x.notes)
@@ -3551,7 +3554,7 @@ async function removeMeeting(v, reason, btn) {
       if (k === 'mset') { if (reps.has(x.id)) ids.add(x.id); else break }
     }
   }
-  const label = reason === 'no-show' ? 'Meeting no-show' : 'Meeting cancelled'
+  const label = reason === 'no-show' ? 'Meeting no-show' : reason === 'cancelled' ? 'Meeting cancelled' : reason === 'duplicate' ? 'Meeting removed (duplicate)' : 'Meeting removed'
   const stamp = fmt(ymd(today()), { month: 'short', day: 'numeric' })
   for (const x of S.convos.filter(x => ids.has(x.id))) {
     const notes = `${label} — removed from meetings ${stamp}. Was: ${x.notes}`
@@ -3560,7 +3563,7 @@ async function removeMeeting(v, reason, btn) {
     x.notes = notes
   }
   // If that meeting is still their next step, swap it for a call to reschedule (next business day)
-  if (/^meeting/i.test(c.next_note || '')) {
+  if (['no-show', 'cancelled'].includes(reason) && /^meeting/i.test(c.next_note || '')) {
     const next = ymd(addBusinessDays(today(), 1))
     const upd = { next_follow_up: next, next_time: null, next_note: `Reschedule meeting (${reason})`, updated_at: nowIso() }
     await sb.from('contacts').update(upd).eq('id', c.id)
