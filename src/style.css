@@ -1170,3 +1170,11 @@ body.bg-plain .card { background: rgba(255,255,255,.04); }
   .layout-compact .side-foot .btn.small { font-size: 15px; padding: 6px 10px; letter-spacing: 0; }
   .layout-compact main { max-width: 1500px; }
 }
+
+/* Building address next to the name while calling */
+.call-addr { color: var(--accent); text-decoration: none; border-bottom: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); white-space: nowrap; font-weight: 500; }
+.call-addr:hover { border-bottom-color: var(--accent); }
+.bs-head .call-addr { display: inline-block; margin: 2px 0 4px; font-size: 14px; }
+.pl-who { display: inline-flex; gap: 8px; align-items: baseline; margin-right: 4px; }
+.pl-who .call-addr { font-size: 12.5px; }
+.laddr { color: var(--accent); }

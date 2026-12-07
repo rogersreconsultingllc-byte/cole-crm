@@ -1477,7 +1477,7 @@ function paintCall(node, c) {
         clock,
         el('div', { class: 'lname' }, el('span', { class: 'pri ' + (c.priority || 'C'), text: c.priority || 'C' }), el('h1', { text: c.name })),
         c.company ? el('div', { class: 'lco', text: c.company }) : null,
-        p ? el('a', { class: 'laddr', href: mapLink(p), target: '_blank', rel: 'noopener', text: [p.address, p.city].filter(Boolean).join(', ') }) : null,
+        p || c.address ? el('a', { class: 'laddr', href: mapLink(p || c), target: '_blank', rel: 'noopener', title: 'Open in Google Maps', text: '📍 ' + [(p || c).address, (p || c).city].filter(Boolean).join(', ') }) : null,
         el('div', { class: 'lfacts' },
           el('span', { text: `${c.priority || 'C'} · ${c.contact_type || 'Seller'}` }),
           last ? el('span', { text: 'Last: ' + fmt(last.talked_on) + ' — ' + String(last.notes || '').slice(0, 90) }) : el('span', { text: 'First conversation' })),
@@ -2158,6 +2158,8 @@ const verifyTag = v => { const t = VERIFY_TAG[v || 'Unverified']; return t ? el(
 const phoneRank = s => ({ Good: 0, 'Owner VM': 0, Untested: 1, 'No answer': 2, Voicemail: 2, 'Wrong number': 8, Disconnected: 8, 'Do not call': 9 }[s] ?? 5)
 const fmtPhone = v => { const d = String(v).replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''); return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : String(v).trim() }
 const bTitle = b => b.property_name || b.address || 'Unknown address'
+// Clickable building address (Google Maps) shown next to the owner's name while calling
+const bAddrLink = (b, cls = 'call-addr') => b && (b.address || b.city) ? el('a', { class: cls, href: mapsHref([b.address, b.city, 'FL', b.zip].filter(Boolean).join(', ')), target: '_blank', rel: 'noopener', title: 'Open in Google Maps', onclick: e => e.stopPropagation(), text: '📍 ' + [b.address || bTitle(b), b.city].filter(Boolean).join(', ') }) : null
 const bStatus = b => b.any_converted ? 'Converted' : b.callable > 0 ? (b.attempts ? 'Attempted' : 'New') : b.any_reached ? 'Reached' : b.any_ni ? 'Not interested' : b.any_dnc ? 'Do not call' : 'Bad data'
 // Same key the database uses to group people into buildings
 const bkeyOf = (addr, city) => String(addr || '').replace(/[.,#]/g, '').replace(/\s+/g, ' ').trim().toUpperCase() + '|' + String(city || '').trim().toUpperCase()
@@ -2348,7 +2350,8 @@ function plPaint() {
   if (!PL.on) { PL.pill?.remove(); PL.pill = null; return }
   if (!PL.pill) { PL.pill = el('div', { class: 'plpill' }); document.body.append(PL.pill) }
   const words = plText().join(' ').split(/\s+/).filter(Boolean).length
-  PL.pill.replaceChildren(el('i'), el('span', { text: `Listening · your mic${words ? ' · ' + words + ' words' : ''}` }), el('button', { class: 'btn small ghost', onclick: () => plStop() }, 'Stop'))
+  const who = BCTX.b ? bPeople(BCTX.b).find(r => (r.prospect_phones || []).some(x => x.id === PL.ph)) : null
+  PL.pill.replaceChildren(el('i'), who ? el('span', { class: 'pl-who' }, el('b', { text: who.owner_name }), bAddrLink(BCTX.b)) : null, el('span', { text: `Listening · your mic${words ? ' · ' + words + ' words' : ''}` }), el('button', { class: 'btn small ghost', onclick: () => plStop() }, 'Stop'))
 }
 function plFill() {
   const n = BCTX.note; if (!n || n.dataset.typed) return
@@ -2393,7 +2396,7 @@ function blockNextPhone() {
     .sort((x, y) => (VER_ORDER[x.verified] ?? 2) - (VER_ORDER[y.verified] ?? 2))
   for (const r of people) {
     const phs = [...(r.prospect_phones || [])].sort((a, c) => phoneRank(a.status) - phoneRank(c.status))
-    for (const ph of phs) if (!PHONE_BAD.includes(ph.status) && ph.status !== 'Do not call' && !calledToday(ph)) return { r, ph }
+    for (const ph of phs) if (!PHONE_BAD.includes(ph.status) && ph.status !== 'Do not call' && !calledToday(ph)) return { r, ph, b }
   }
   return null
 }
@@ -2436,9 +2439,9 @@ function blockQueue(tries = 0) {
   }
   let n = 2
   BLOCK.ready = nx
-  const tick = () => paintBlockBar(el('span', null, 'Next: ', el('b', { text: nx.r.owner_name }), ` · ${nx.ph.phone} · dialing in ${n}…`),
+  const tick = () => paintBlockBar(el('span', null, 'Next: ', el('b', { text: nx.r.owner_name }), ' ', bAddrLink(nx.b), ` · ${nx.ph.phone} · dialing in ${n}…`),
     [el('button', { class: 'btn small primary', onclick: () => { clearInterval(BLOCK.cd); blockDial(nx) } }, 'Dial now'), el('button', { class: 'btn small', onclick: pauseBlock }, 'Pause')])
-  const waitForKey = () => paintBlockBar(el('span', null, 'Next: ', el('b', { text: nx.r.owner_name }), ` · ${nx.ph.phone} · press `, el('kbd', { text: 'Enter' }), ' to dial'),
+  const waitForKey = () => paintBlockBar(el('span', null, 'Next: ', el('b', { text: nx.r.owner_name }), ' ', bAddrLink(nx.b), ` · ${nx.ph.phone} · press `, el('kbd', { text: 'Enter' }), ' to dial'),
     [el('button', { class: 'btn small primary', onclick: () => blockDial(nx) }, 'Dial'), el('button', { class: 'btn small', onclick: pauseBlock }, 'Pause')])
   tick(); clearInterval(BLOCK.cd)
   BLOCK.cd = setInterval(() => {
@@ -2456,7 +2459,7 @@ function blockDial(nx) {
   ;[...document.querySelectorAll('.drawer .pphone a.tel')].find(a => a.getAttribute('href') === telHref(nx.ph.phone))?.closest('.pphone')?.classList.add('calling')
   location.href = telHref(nx.ph.phone)
   plArm(nx.ph)
-  paintBlockBar(el('span', null, 'On call: ', el('b', { text: nx.r.owner_name }), ` · ${nx.ph.phone}`),
+  paintBlockBar(el('span', null, 'On call: ', el('b', { text: nx.r.owner_name }), ' ', bAddrLink(nx.b), ` · ${nx.ph.phone}`),
     [el('button', { class: 'btn small primary', onclick: blockOutcome }, 'Hung up'), el('button', { class: 'btn small', onclick: pauseBlock }, 'Pause')])
 }
 // Coming back to the CRM after the call = hung up
@@ -2485,7 +2488,7 @@ function blockOutcome() {
   const btns = BLOCK_OUTCOMES.map(([label, outcome, status], i) => el('button', { class: 'bs-btn', onclick: () => pick(outcome, status) }, el('kbd', { text: i + 1 }), label))
   const sheet = el('div', { class: 'blocksheet' },
     el('div', { class: 'bs-card' },
-      el('div', { class: 'bs-head' }, el('div', null, el('div', { class: 'eyebrow', text: 'How did it go?' }), el('h3', { text: r.owner_name }), el('div', { class: 'muted', text: `${ph.phone} · ${fmtDur(Date.now() - (BLOCK.dialedAt || Date.now()))} away` }))),
+      el('div', { class: 'bs-head' }, el('div', null, el('div', { class: 'eyebrow', text: 'How did it go?' }), el('h3', { text: r.owner_name }), bAddrLink(cur.b), el('div', { class: 'muted', text: `${ph.phone} · ${fmtDur(Date.now() - (BLOCK.dialedAt || Date.now()))} away` }))),
       el('div', { class: 'bs-grid' }, btns),
       el('div', { class: 'bs-talk' },
         el('button', { class: 'bs-btn talk', onclick: talked(() => openSpoke(r, ph)) }, el('kbd', { text: '7' }), 'Spoke (note)'),
@@ -4305,4 +4308,4 @@ async function runCapImport(rows, map, status, out) {
 boot()
 
 // Dev-only hook for testing Call Mode without signing in (removed from production builds)
-if (import.meta.env.DEV) window.__cm = { openListen, paintReview, LISTEN, S, BT, bestTimesSection, render, openContact, KPI, buildingDetail, showDrawer, BCTX, CAP }
+if (import.meta.env.DEV) window.__cm = { openListen, paintReview, LISTEN, S, BT, bestTimesSection, render, openContact, KPI, buildingDetail, showDrawer, BCTX, CAP, BLOCK, paintBlockBar, blockOutcome, bAddrLink, plPaint, PL }
