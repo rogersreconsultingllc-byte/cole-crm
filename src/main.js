@@ -2479,39 +2479,55 @@ function blockDial(nx) {
 window.addEventListener('blur', () => { if (BLOCK.on && BLOCK.cur && !BLOCK.sheet) BLOCK.away = true })
 const backFromCall = () => { if (BLOCK.on && BLOCK.cur && BLOCK.away && !BLOCK.sheet && document.visibilityState === 'visible') { BLOCK.away = false; setTimeout(blockOutcome, 150) } }
 window.addEventListener('focus', backFromCall)
+window.addEventListener('blur', () => { if (!BLOCK.on && SINGLE.cur && !BLOCK.sheet) SINGLE.away = true })
+const backFromSingle = () => { if (!BLOCK.on && SINGLE.cur && SINGLE.away && !BLOCK.sheet && document.visibilityState === 'visible' && Date.now() - SINGLE.at > 4000) { SINGLE.away = false; setTimeout(() => blockOutcome(SINGLE.cur), 150) } }
+window.addEventListener('focus', backFromSingle); document.addEventListener('visibilitychange', backFromSingle)
 document.addEventListener('visibilitychange', backFromCall)
 const BLOCK_OUTCOMES = [
   ['No answer', 'No answer', 'No answer'], ['Left VM', 'Left voicemail', 'Voicemail'], ['Owner VM', 'Left voicemail — owner’s number confirmed', 'Owner VM'],
   ['Wrong #', 'Wrong number', 'Wrong number'], ['Disconnected', 'Disconnected', 'Disconnected'], ['DNC', 'Asked not to be called', 'Do not call'],
 ]
 function closeBlockSheet() { document.querySelector('.blocksheet')?.remove(); BLOCK.sheet = false }
-function blockOutcome() {
-  const cur = BLOCK.cur; if (!BLOCK.on || !cur || BLOCK.sheet) return
+// Single prospect call (not in a call block): tap a number, and when you come back to the CRM the same outcome card opens
+const SINGLE = { cur: null, away: false, at: 0 }
+function blockOutcome(single) {
+  const inBlock = !single && BLOCK.on
+  const cur = single || BLOCK.cur; if (!cur || BLOCK.sheet || (!single && !BLOCK.on)) return
   BLOCK.sheet = true
   const { r, ph } = cur
   const note = el('textarea', { class: 'bs-note', rows: 2, placeholder: 'Optional note — fills in from what you said on the call' })
   note.value = (BCTX.note && BCTX.note.value.trim()) || (PL.ph === ph.id ? plSummary() : '')
   const pick = async (outcome, status) => {
-    closeBlockSheet(); BLOCK.cur = null
+    closeBlockSheet()
+    if (!inBlock) { SINGLE.cur = null; await recordAttempt(r, ph, outcome, status, note.value.trim()); hideProspectTalking(); return }
+    BLOCK.cur = null
     paintBlockBar(`Logging ${outcome.toLowerCase()}…`)
     await recordAttempt(r, ph, outcome, status, note.value.trim())
     hideProspectTalking(); blockQueue()
   }
-  const talked = fn => () => { closeBlockSheet(); BLOCK.cur = null; BLOCK.talks++; pauseBlock(); fn() }
+  const talked = fn => () => { closeBlockSheet(); if (inBlock) { BLOCK.cur = null; BLOCK.talks++; pauseBlock() } else SINGLE.cur = null; fn() }
+  // Not hung up yet (hold, mute, checked another window) — close the card, keep listening, nothing logged
+  const stillOn = () => { closeBlockSheet(); if (inBlock) BLOCK.away = false; else { SINGLE.away = false; SINGLE.at = Date.now() } }
+  const live = setInterval(() => { if (!document.body.contains(note)) return clearInterval(live); if (!note.dataset.typed && PL.ph === ph.id) { const v = plSummary(); if (v) note.value = v } }, 1500)
+  note.addEventListener('input', () => { note.dataset.typed = '1' })
   const btns = BLOCK_OUTCOMES.map(([label, outcome, status], i) => el('button', { class: 'bs-btn', onclick: () => pick(outcome, status) }, el('kbd', { text: i + 1 }), label))
   const sheet = el('div', { class: 'blocksheet' },
     el('div', { class: 'bs-card' },
-      el('div', { class: 'bs-head' }, el('div', null, el('div', { class: 'eyebrow', text: 'How did it go?' }), el('h3', { text: r.owner_name }), bAddrLink(cur.b), el('div', { class: 'muted', text: `${ph.phone} · ${fmtDur(Date.now() - (BLOCK.dialedAt || Date.now()))} away` }))),
+      el('div', { class: 'bs-head' }, el('div', null, el('div', { class: 'eyebrow', text: 'How did it go?' }), el('h3', { text: r.owner_name }), bAddrLink(cur.b), el('div', { class: 'muted', text: `${ph.phone} · ${fmtDur(Date.now() - ((inBlock ? BLOCK.dialedAt : SINGLE.at) || Date.now()))}` })),
+        el('button', { class: 'btn small primary', title: 'Close this and keep listening — nothing is logged', onclick: stillOn }, 'Still on the call')),
       el('div', { class: 'bs-grid' }, btns),
       el('div', { class: 'bs-talk' },
         el('button', { class: 'bs-btn talk', onclick: talked(() => openSpoke(r, ph)) }, el('kbd', { text: '7' }), 'Spoke (note)'),
         el('button', { class: 'bs-btn talk', onclick: talked(() => openConvert(r, ph)) }, el('kbd', { text: '8' }), 'Talked ✓ → contact'),
         el('button', { class: 'bs-btn talk', onclick: talked(() => openConvert(r, ph, { meeting: true })) }, el('kbd', { text: '9' }), 'Meeting set')),
       note,
-      el('div', { class: 'bs-foot' },
+      inBlock ? el('div', { class: 'bs-foot' },
         el('button', { class: 'btn small', onclick: () => { closeBlockSheet(); BLOCK.dials--; blockDial(cur) } }, 'Redial'),
         el('button', { class: 'btn small', onclick: () => { closeBlockSheet(); BLOCK.cur = null; pauseBlock() } }, 'Pause block'),
-        el('span', { class: 'muted', text: 'Talking to someone pauses the block — hit Resume when you’re done.' }))))
+        el('span', { class: 'muted', text: 'Talking to someone pauses the block — hit Resume when you’re done.' }))
+      : el('div', { class: 'bs-foot' },
+        el('button', { class: 'btn small ghost', onclick: () => { closeBlockSheet(); SINGLE.cur = null; plStop(); hideProspectTalking() } }, 'Close without logging'),
+        el('span', { class: 'muted', text: 'Notes fill in from what you said — edit before you pick.' }))))
   sheet.addEventListener('keydown', e => e.stopPropagation())
   document.body.append(sheet)
   note.addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur() })
@@ -2641,7 +2657,7 @@ function personBlock(r, b, notes) {
     const lastNote = (r.prospect_calls || []).filter(c => c.phone_id === ph.id && c.notes).sort((a, c) => String(c.called_at).localeCompare(String(a.called_at)))[0]
     return el('div', { class: 'pphone' + (PHONE_BAD.includes(ph.status) ? ' dead' : '') },
       el('div', { class: 'pp-top' },
-        el('a', { class: 'tel', href: telHref(ph.phone), onclick: () => { plArm(ph); const who = BCTX.b ? bPeople(BCTX.b).find(x => (x.prospect_phones || []).some(y => y.id === ph.id)) : null; showProspectTalking(who, BCTX.b) }, text: ph.phone }),
+        el('a', { class: 'tel', href: telHref(ph.phone), onclick: () => { plArm(ph); const who = BCTX.b ? bPeople(BCTX.b).find(x => (x.prospect_phones || []).some(y => y.id === ph.id)) : null; showProspectTalking(who, BCTX.b); if (!BLOCK.on && who) Object.assign(SINGLE, { cur: { r: who, ph, b: BCTX.b }, away: false, at: Date.now() }) }, text: ph.phone }),
         ph.phone_type ? el('span', { class: 'muted', text: ph.phone_type }) : null,
         el('span', { class: 'ptag ' + slug(ph.status), text: ph.status }),
         ph.attempts ? el('span', { class: 'muted', style: 'font-size:12px', text: `${ph.attempts}×${ph.last_called_at ? ' · last ' + fmt(ph.last_called_at.slice(0, 10)) : ''}` }) : null),
@@ -2702,7 +2718,7 @@ function personBlock(r, b, notes) {
 async function recordAttempt(r, ph, outcome, phoneStatus, note) {
   if (!note && PL.ph === ph.id) note = plSummary()
   if (PL.ph === ph.id || PL.armed === ph.id) { plStop(); PL.finals = []; PL.interim = ''; PL.ph = null; PL.armed = null }
-  if (!BLOCK.on) hideProspectTalking()
+  if (!BLOCK.on) { hideProspectTalking(); if (SINGLE.cur?.ph?.id === ph.id) SINGLE.cur = null }
   const now = nowIso(), T = today()
   const phones = (r.prospect_phones || []).map(x => x.id === ph.id ? { ...x, status: phoneStatus, last_called_at: now } : x)
   const liveLeft = phones.filter(x => !PHONE_BAD.includes(x.status))

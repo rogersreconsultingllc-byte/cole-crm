@@ -26,7 +26,9 @@ export function releaseMic() {
   try { ctx?.close() } catch { } ctx = null; levels = []
 }
 // Newer Chrome can listen to a specific (noise-suppressed) track; older Chrome ignores it and uses the default mic
-export function startRec(rec, track) { try { track ? rec.start(track) : rec.start() } catch { try { rec.start() } catch { } } }
+// Speech recognition uses Chrome's normal mic path (handing it a custom track broke recognition on some Chrome builds);
+// the noise-suppressed track is only used to measure how loud Cole's own voice is.
+export function startRec(rec) { try { rec.start() } catch { } }
 
 // Was Cole's own (close, loud) voice on the mic in the last few seconds?
 export function voiceRecent(ms = 4000) {
@@ -35,7 +37,7 @@ export function voiceRecent(ms = 4000) {
   const floor = vals[Math.floor(vals.length * 0.2)] || 0
   const recent = levels.filter(l => l.t > Date.now() - ms).map(l => l.v)
   const peak = recent.length ? Math.max(...recent) : 0
-  return peak > Math.max(floor * 3, 0.012)
+  return peak > Math.max(floor * 2.5, 0.01)
 }
 // Decide whether a finished phrase is worth keeping
 export function keepResult(result, last) {

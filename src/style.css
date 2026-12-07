@@ -1198,3 +1198,9 @@ body.bg-plain .card { background: rgba(255,255,255,.04); }
 .tpanel h3 { margin: 2px 0 4px; font-family: var(--serif); font-weight: 400; font-size: 24px; }
 .tpanel .tpoints { max-height: calc(100vh - 260px); background: none; border: 0; padding: 0 2px; }
 @keyframes tpin { from { opacity: 0; transform: translateX(16px); } }
+/* Prospect talking points sit beside the open building drawer, above it */
+.tpanel { z-index: 2002; }
+body:has(.drawer) .tpanel { right: calc(min(560px, 100%) + 16px); }
+@media (max-width: 1000px) { body:has(.drawer) .tpanel { right: 12px; top: auto; bottom: 90px; max-height: 40vh; } }
+.bs-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.tp-h { padding-left: 2px; }
