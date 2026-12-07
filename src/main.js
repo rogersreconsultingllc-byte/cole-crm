@@ -5,7 +5,7 @@ import * as esri from 'esri-leaflet'
 import './style.css'
 import Papa from 'papaparse'
 import { skyState } from './beachgl.js'
-import { micTrack, releaseMic, startRec, keepResult, voiceRecent } from './micgate.js'
+import { micTrack, releaseMic, startRec, keepResult, voiceRecent, markPhrase, voiceCheck, voiceLevel } from './micgate.js'
 import { parseCall, OUTCOMES, TAG_GROUPS, ALL_TAGS, addBusinessDays as addBiz } from './callparse.js'
 
 /* ---------- Config ---------- */
@@ -472,6 +472,7 @@ function render({ soft } = {}) {
         : el('div', { class: 'side-foot' },
           el('div', { class: 'side-row' }, el('span', { class: 'muted', text: 'Calls open in' }), callBtn()),
         el('div', { class: 'side-row' }, el('span', { class: 'muted', text: 'Call Mode' }), cmBtn()),
+        el('div', { class: 'side-row' }, el('span', { class: 'muted', text: 'Voice check' }), el('button', { class: 'btn small ghost callwith' + (voiceLevel() ? ' on' : ''), title: 'Teach the CRM how loud your voice is so it ignores other people', onclick: openVoiceCheck }, voiceLevel() ? 'Set' : 'Run')),
           el('div', { class: 'side-row' }, el('span', { class: 'muted', text: 'Background & layout' }), el('button', { class: 'btn small ghost', onclick: openLook }, 'Look')),
           el('button', { class: 'btn small ghost signout', onclick: () => sb.auth.signOut() }, 'Sign out')))
     const main = el('main', { class: (S.tab === 'map' ? 'full' : S.tab === 'pipeline' && S.pipeMode === 'board' ? 'wide' : '') + (enter ? ' enter' : '') })
@@ -1307,6 +1308,20 @@ const markDirty = e => { e.target.dataset.dirty = '1' }
 // Clicking any contact's phone number: the link dials (Webex/phone) and Call Mode opens and starts listening
 // Call Mode on/off: when off, clicking a number just dials (no Call Mode screen, no listening)
 const callModeOn = () => { try { return localStorage.getItem('callMode') !== 'off' } catch { return true } }
+function openVoiceCheck() {
+  const msg = el('p', { class: 'muted', text: 'Put your headset on, click Start, and read this out loud at your normal calling volume:' })
+  const line = el('blockquote', { class: 'vc-line', text: '“Hi, this is Cole Rogers with Marcus & Millichap. I’m calling about your building — do you have a quick minute? I put together a strategic analysis of the area.”' })
+  const status = el('div', { class: 'vc-status muted', text: voiceLevel() ? 'Voice check already saved — run it again any time.' : 'Not set yet — notes are using an automatic guess.' })
+  const go = el('button', { class: 'btn primary', onclick: async () => {
+    go.disabled = true; status.textContent = 'Listening… keep reading'
+    const lvl = await voiceCheck(6000)
+    go.disabled = false
+    status.textContent = lvl == null ? 'Couldn’t open the mic — allow the microphone for this site.' : lvl === 0 ? 'Didn’t hear you — check your headset is the selected mic, then try again.' : 'Saved. Call notes now keep only speech at your volume.'
+  } }, 'Start voice check')
+  DRAWER.kind = null
+  showDrawer(el('div', { class: 'stack' }, el('h2', { text: 'Voice check' }), msg, line, el('div', { class: 'actions' }, go), status,
+    el('p', { class: 'muted', style: 'font-size:12.5px', text: 'Tips: use a headset with a boom mic, and keep the call audio in your headset (not laptop speakers) — otherwise the other person’s voice reaches your mic too.' })))
+}
 function toggleCallMode() { const on = !callModeOn(); try { localStorage.setItem('callMode', on ? 'on' : 'off') } catch { } ; toast(on ? 'Call Mode on — clicking a number opens Call Mode and listens' : 'Call Mode off — clicking a number just dials'); render({ soft: true }); if (DRAWER.kind) refreshDrawer(true) }
 const openCallMode = c => { setTimeout(() => { openListen(c, { listen: true }); LISTEN.dialedAt = Date.now(); LISTEN.away = false }, 30) }
 const callListen = (c, force) => e => { e.stopPropagation(); if (force || callModeOn()) openCallMode(c) }
@@ -1441,7 +1456,8 @@ function paintCall(node, c) {
       let interim = ''
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const t = e.results[i][0].transcript.trim()
-        if (e.results[i].isFinal) { if (keepResult(e.results[i], LISTEN.finals.at(-1))) LISTEN.finals.push(t) } else interim += ' ' + t
+        markPhrase(i)
+        if (e.results[i].isFinal) { if (keepResult(e.results[i], LISTEN.finals.at(-1), i)) LISTEN.finals.push(t) } else interim += ' ' + t
       }
       LISTEN.interim = voiceRecent(1500) ? interim.trim() : ''; refresh()
     }
@@ -2375,7 +2391,7 @@ function plStart(ph) {
   const rec = new SpeechRec(); rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true
   rec.onresult = e => {
     let interim = ''
-    for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0].transcript.trim(); if (e.results[i].isFinal) { if (keepResult(e.results[i], PL.finals.at(-1))) PL.finals.push(t) } else interim += ' ' + t }
+    for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0].transcript.trim(); markPhrase(i); if (e.results[i].isFinal) { if (keepResult(e.results[i], PL.finals.at(-1), i)) PL.finals.push(t) } else interim += ' ' + t }
     PL.interim = voiceRecent(1500) ? interim.trim() : ''; plFill(); plPaint()
   }
   rec.onerror = e => { if (e.error === 'not-allowed') { toast('Mic blocked — allow the microphone for this site to get call notes'); plStop() } }

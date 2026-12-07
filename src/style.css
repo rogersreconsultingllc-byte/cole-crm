@@ -1204,3 +1204,5 @@ body:has(.drawer) .tpanel { right: calc(min(560px, 100%) + 16px); }
 @media (max-width: 1000px) { body:has(.drawer) .tpanel { right: 12px; top: auto; bottom: 90px; max-height: 40vh; } }
 .bs-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .tp-h { padding-left: 2px; }
+.vc-line { margin: 4px 0; padding: 14px 18px; border-left: 2px solid var(--accent); font-family: var(--serif); font-size: 20px; line-height: 1.45; background: rgba(255,255,255,.03); border-radius: 0 12px 12px 0; }
+.vc-status { font-size: 13px; }

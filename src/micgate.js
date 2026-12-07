@@ -1,12 +1,18 @@
-// Keeps call notes to Cole's own voice: a noise-suppressed mic track for speech recognition,
-// plus a loudness gate (a headset voice is much louder than people talking in the background).
+// Keeps call notes to Cole's own voice.
+// Speech recognition can't pick one voice, so every finished phrase is checked against the mic loudness *while that
+// phrase was being spoken*: a headset voice is far louder than people in the room or the other caller leaking from speakers.
+// A quick voice check (Cole reads one sentence) sets how loud "Cole" is; without it the level is learned on the fly.
 let stream = null, ctx = null, an = null, buf = null, timer = null, levels = []
 const gate = { kept: 0, dropped: 0, off: false }
+const phrases = new Map()
+const VOICE_KEY = 'voiceLevel'
+export const voiceLevel = () => { const v = parseFloat(localStorage.getItem(VOICE_KEY) || ''); return v > 0 ? v : null }
 
 export async function micTrack() {
   if (stream && stream.active) return stream.getAudioTracks()[0]
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { noiseSuppression: true, echoCancellation: true, autoGainControl: false, channelCount: 1 } })
+    // Meter only — echo cancellation off so the level reflects what the recognizer's mic actually hears
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { noiseSuppression: false, echoCancellation: false, autoGainControl: false, channelCount: 1 } })
     ctx = new AudioContext()
     an = ctx.createAnalyser(); an.fftSize = 1024; buf = new Float32Array(an.fftSize)
     ctx.createMediaStreamSource(stream).connect(an)
@@ -15,8 +21,8 @@ export async function micTrack() {
     timer = setInterval(() => {
       an.getFloatTimeDomainData(buf); let s = 0; for (const v of buf) s += v * v
       const now = Date.now(); levels.push({ t: now, v: Math.sqrt(s / buf.length) })
-      while (levels.length && levels[0].t < now - 20000) levels.shift()
-    }, 100)
+      while (levels.length && levels[0].t < now - 60000) levels.shift()
+    }, 50)
     return stream.getAudioTracks()[0]
   } catch { return null }
 }
@@ -25,27 +31,47 @@ export function releaseMic() {
   stream?.getTracks().forEach(t => t.stop()); stream = null
   try { ctx?.close() } catch { } ctx = null; levels = []
 }
-// Newer Chrome can listen to a specific (noise-suppressed) track; older Chrome ignores it and uses the default mic
-// Speech recognition uses Chrome's normal mic path (handing it a custom track broke recognition on some Chrome builds);
-// the noise-suppressed track is only used to measure how loud Cole's own voice is.
-export function startRec(rec) { try { rec.start() } catch { } }
+export function startRec(rec) { phrases.clear(); try { rec.start() } catch { } }
 
-// Was Cole's own (close, loud) voice on the mic in the last few seconds?
-export function voiceRecent(ms = 4000) {
-  if (gate.off || levels.length < 20) return true
+// Loudness that counts as Cole talking
+function threshold() {
+  const mine = voiceLevel()
   const vals = levels.map(l => l.v).sort((a, b) => a - b)
   const floor = vals[Math.floor(vals.length * 0.2)] || 0
-  const recent = levels.filter(l => l.t > Date.now() - ms).map(l => l.v)
-  const peak = recent.length ? Math.max(...recent) : 0
-  return peak > Math.max(floor * 2.5, 0.01)
+  if (mine) return Math.max(mine * 0.45, floor * 3)
+  const p95 = vals[Math.floor(vals.length * 0.95)] || 0 // no voice check yet: Cole is the loudest thing on a headset
+  return Math.max(floor * 3, p95 * 0.4, 0.01)
 }
-// Decide whether a finished phrase is worth keeping
-export function keepResult(result, last) {
+// Remember when each phrase started (first time the recognizer reports it)
+export function markPhrase(i) { if (!phrases.has(i)) phrases.set(i, Date.now()) }
+export function voiceRecent(ms = 1500) {
+  if (gate.off || levels.length < 20) return true
+  const thr = threshold(), from = Date.now() - ms
+  return levels.some(l => l.t >= from && l.v > thr)
+}
+// Keep a finished phrase only if Cole's voice was on the mic for a good part of it
+export function keepResult(result, last, i) {
   const alt = result[0], t = (alt.transcript || '').trim()
+  const startedAt = (phrases.get(i) || Date.now() - 2500) - 700; phrases.delete(i)
   if (!t || t.split(/\s+/).length < 3) return false // "yeah", "uh huh", stray words
-  if (alt.confidence > 0 && alt.confidence < 0.55) return false // mumbled / far-away speech
+  if (alt.confidence > 0 && alt.confidence < 0.6) return false // mumbled / far-away speech
   if (last && last.toLowerCase() === t.toLowerCase()) return false
-  if (!voiceRecent()) { gate.dropped++; if (!gate.kept && gate.dropped >= 6) gate.off = true; return gate.off }
+  if (gate.off || levels.length < 20) return true
+  const thr = threshold(), win = levels.filter(l => l.t >= startedAt)
+  const loud = win.filter(l => l.v > thr).length
+  const ok = win.length >= 4 && loud >= 4 && loud / win.length >= 0.18
+  if (!ok) { gate.dropped++; if (!gate.kept && gate.dropped >= 8 && !voiceLevel()) gate.off = true; return false }
   gate.kept++
   return true
+}
+// Voice check: record ~5s of Cole reading a sentence; his level = median of the louder half
+export async function voiceCheck(ms = 5000) {
+  const had = !!(stream && stream.active)
+  if (!(await micTrack())) return null
+  const from = Date.now(); await new Promise(r => setTimeout(r, ms))
+  const vals = levels.filter(l => l.t >= from).map(l => l.v).sort((a, b) => a - b)
+  if (!had) releaseMic()
+  const top = vals.slice(Math.floor(vals.length / 2)); const lvl = top[Math.floor(top.length / 2)] || 0
+  if (lvl < 0.004) return 0
+  localStorage.setItem(VOICE_KEY, String(lvl)); return lvl
 }
