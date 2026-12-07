@@ -28,8 +28,9 @@ export async function micTrack() {
 }
 // Name of the mic Chrome is using for this site (speech recognition uses the same one)
 export async function micName() {
+  const had = !!(stream && stream.active)
   const t = await micTrack(); const name = t?.label || ''
-  if (!(timer)) releaseMic()
+  if (!had) releaseMic()
   return name
 }
 export function releaseMic() {
