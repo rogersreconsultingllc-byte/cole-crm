@@ -26,6 +26,12 @@ export async function micTrack() {
     return stream.getAudioTracks()[0]
   } catch { return null }
 }
+// Name of the mic Chrome is using for this site (speech recognition uses the same one)
+export async function micName() {
+  const t = await micTrack(); const name = t?.label || ''
+  if (!(timer)) releaseMic()
+  return name
+}
 export function releaseMic() {
   clearInterval(timer); timer = null
   stream?.getTracks().forEach(t => t.stop()); stream = null

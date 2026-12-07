@@ -5,7 +5,7 @@ import * as esri from 'esri-leaflet'
 import './style.css'
 import Papa from 'papaparse'
 import { skyState } from './beachgl.js'
-import { micTrack, releaseMic, startRec, keepResult, voiceRecent, markPhrase, voiceCheck, voiceLevel } from './micgate.js'
+import { micTrack, releaseMic, startRec, keepResult, voiceRecent, markPhrase, voiceCheck, voiceLevel, micName } from './micgate.js'
 import { parseCall, OUTCOMES, TAG_GROUPS, ALL_TAGS, addBusinessDays as addBiz } from './callparse.js'
 
 /* ---------- Config ---------- */
@@ -1312,6 +1312,12 @@ function openVoiceCheck() {
   const msg = el('p', { class: 'muted', text: 'Put your headset on, click Start, and read this out loud at your normal calling volume:' })
   const line = el('blockquote', { class: 'vc-line', text: '“Hi, this is Cole Rogers with Marcus & Millichap. I’m calling about your building — do you have a quick minute? I put together a strategic analysis of the area.”' })
   const status = el('div', { class: 'vc-status muted', text: voiceLevel() ? 'Voice check already saved — run it again any time.' : 'Not set yet — notes are using an automatic guess.' })
+  const micBox = el('div', { class: 'vc-mic' }, el('span', { class: 'muted', text: 'Checking which mic Chrome is using…' }))
+  micName().then(name => {
+    const headset = /headset|head ?phone|airpods|jabra|plantronics|poly|logitech|bose|sony|usb|wireless|bluetooth|evolve|voyager|blackwire/i.test(name)
+    micBox.replaceChildren(el('div', null, el('span', { class: 'muted', text: 'Chrome is listening through: ' }), el('b', { text: name || 'unknown mic' })),
+      !headset ? el('div', { class: 'vc-warn', text: 'That doesn’t look like your headset. Call notes use Chrome’s mic, which can be different from the one Webex uses — so it may be hearing the whole room. Fix: click the mic/lock icon at the left of the address bar → Site settings → Microphone → pick your headset, then reload.' }) : null)
+  })
   const go = el('button', { class: 'btn primary', onclick: async () => {
     go.disabled = true; status.textContent = 'Listening… keep reading'
     const lvl = await voiceCheck(6000)
@@ -1319,7 +1325,7 @@ function openVoiceCheck() {
     status.textContent = lvl == null ? 'Couldn’t open the mic — allow the microphone for this site.' : lvl === 0 ? 'Didn’t hear you — check your headset is the selected mic, then try again.' : 'Saved. Call notes now keep only speech at your volume.'
   } }, 'Start voice check')
   DRAWER.kind = null
-  showDrawer(el('div', { class: 'stack' }, el('h2', { text: 'Voice check' }), msg, line, el('div', { class: 'actions' }, go), status,
+  showDrawer(el('div', { class: 'stack' }, el('h2', { text: 'Voice check' }), micBox, msg, line, el('div', { class: 'actions' }, go), status,
     el('p', { class: 'muted', style: 'font-size:12.5px', text: 'Tips: use a headset with a boom mic, and keep the call audio in your headset (not laptop speakers) — otherwise the other person’s voice reaches your mic too.' })))
 }
 function toggleCallMode() { const on = !callModeOn(); try { localStorage.setItem('callMode', on ? 'on' : 'off') } catch { } ; toast(on ? 'Call Mode on — clicking a number opens Call Mode and listens' : 'Call Mode off — clicking a number just dials'); render({ soft: true }); if (DRAWER.kind) refreshDrawer(true) }
