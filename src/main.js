@@ -447,6 +447,7 @@ function render({ soft } = {}) {
     toast(next === 'webex' ? 'Phone numbers now open Webex' : 'Phone numbers now open your phone app')
     render({ soft: true }); if (DRAWER.kind) refreshDrawer(true)
   } }, callWith() === 'webex' ? 'Webex' : 'Phone')
+  const cmBtn = () => el('button', { class: 'btn small ghost callwith' + (callModeOn() ? ' on' : ''), title: 'Choose whether clicking a number opens Call Mode', onclick: toggleCallMode }, callModeOn() ? 'On' : 'Off')
   const installBtn = () => INSTALL.prompt ? el('button', { class: 'btn small ghost', title: 'Install Cole CRM as a desktop app', onclick: installApp }, 'Install app') : null
   let top
   if (sideL) {
@@ -468,6 +469,7 @@ function render({ soft } = {}) {
           el('button', { class: 'btn small ghost', title: 'Sign out', onclick: () => sb.auth.signOut() }, '⏻'))
         : el('div', { class: 'side-foot' },
           el('div', { class: 'side-row' }, el('span', { class: 'muted', text: 'Calls open in' }), callBtn()),
+        el('div', { class: 'side-row' }, el('span', { class: 'muted', text: 'Call Mode' }), cmBtn()),
           el('div', { class: 'side-row' }, el('span', { class: 'muted', text: 'Background & layout' }), el('button', { class: 'btn small ghost', onclick: openLook }, 'Look')),
           el('button', { class: 'btn small ghost signout', onclick: () => sb.auth.signOut() }, 'Sign out')))
     const main = el('main', { class: (S.tab === 'map' ? 'full' : S.tab === 'pipeline' && S.pipeMode === 'board' ? 'wide' : '') + (enter ? ' enter' : '') })
@@ -479,7 +481,7 @@ function render({ soft } = {}) {
       gsearch,
       el('div', { class: 'right' },
         el('div', { class: 'live' }, el('i'), el('span', { text: 'Live' })),
-        callBtn(), installBtn(),
+        callBtn(), cmBtn(), installBtn(),
         el('button', { class: 'btn small ghost', title: 'Background & layout', onclick: openLook }, 'Look'),
         el('button', { class: 'btn small primary', onclick: () => openContactForm() }, 'New contact'),
         el('button', { class: 'btn small ghost signout', onclick: () => sb.auth.signOut() }, 'Sign out'))),
@@ -1301,7 +1303,11 @@ function refreshDrawer(fresh) {
 const markDirty = e => { e.target.dataset.dirty = '1' }
 
 // Clicking any contact's phone number: the link dials (Webex/phone) and Call Mode opens and starts listening
-const callListen = c => e => { e.stopPropagation(); setTimeout(() => { openListen(c, { listen: true }); LISTEN.dialedAt = Date.now(); LISTEN.away = false }, 30) }
+// Call Mode on/off: when off, clicking a number just dials (no Call Mode screen, no listening)
+const callModeOn = () => { try { return localStorage.getItem('callMode') !== 'off' } catch { return true } }
+function toggleCallMode() { const on = !callModeOn(); try { localStorage.setItem('callMode', on ? 'on' : 'off') } catch { } ; toast(on ? 'Call Mode on — clicking a number opens Call Mode and listens' : 'Call Mode off — clicking a number just dials'); render({ soft: true }); if (DRAWER.kind) refreshDrawer(true) }
+const openCallMode = c => { setTimeout(() => { openListen(c, { listen: true }); LISTEN.dialedAt = Date.now(); LISTEN.away = false }, 30) }
+const callListen = (c, force) => e => { e.stopPropagation(); if (force || callModeOn()) openCallMode(c) }
 
 /* ---------- Logging calls ---------- */
 async function logCall(c, { note, talked, priority, next, nextTime, nextNote, meeting, propertyId, phoneStatus, tags, outcome, transcript }) {
@@ -1626,7 +1632,8 @@ function contactDetail(c) {
     el('div', { class: 'actions', style: 'margin-top:8px' },
       c.contact_type ? el('span', { class: 'tag ' + c.contact_type, text: c.contact_type }) : null,
       el('span', { class: 'muted', style: 'font-size:13px', text: (CADENCE[c.priority] || CADENCE.C).label + ' follow-up' }),
-      tel ? el('a', { class: 'btn small primary', style: 'margin-left:auto', title: 'Dials and opens Call Mode, which listens to your side', href: tel, onclick: callListen(c) }, 'Call ' + (isOtherPerson(c, calling) ? calling.person_name.split(' ')[0] + ' · ' : '') + callNum) : null,
+      tel ? el('a', { class: 'btn small primary', style: 'margin-left:auto', title: callModeOn() ? 'Dials and opens Call Mode, which listens to your side' : 'Just dials (Call Mode is off)', href: tel, onclick: callListen(c) }, 'Call ' + (isOtherPerson(c, calling) ? calling.person_name.split(' ')[0] + ' · ' : '') + callNum) : null,
+      tel && !callModeOn() ? el('a', { class: 'btn small', title: 'Dial and open Call Mode for this one call', href: tel, onclick: callListen(c, true) }, 'Call Mode') : null,
       smsHref(callNum) ? el('a', { class: 'btn small', href: smsHref(callNum) }, 'Text') : null),
     el('div', { class: 'nextcall' }, el('span', { class: 'muted', text: 'Next call' }), el('b', { text: fmt(c.next_follow_up, LONG) + (c.next_follow_up ? ' · ' + (c.next_time ? fmtTime(c.next_time) : 'first call block') : '') }), c.next_note ? el('div', { text: c.next_note }) : null),
     phonesSection(c),
@@ -2381,7 +2388,8 @@ const plArm = ph => { clearTimeout(PL.timer); PL.armed = ph?.id ?? null; PL.time
 
 // Call Mode: leaving for Webex and coming back after hanging up opens the review screen
 window.addEventListener('blur', () => { if (LISTEN.node && LISTEN.view === 'live' && LISTEN.dialedAt) LISTEN.away = true })
-const callModeBack = () => { if (LISTEN.node && LISTEN.view === 'live' && LISTEN.away && document.visibilityState === 'visible' && Date.now() - LISTEN.dialedAt > 4000) { LISTEN.away = false; setTimeout(() => LISTEN.review?.(), 150) } }
+// Coming back to the CRM (hold/pause in Webex, switching windows) never ends the call screen — just nudges the Hang up button
+const callModeBack = () => { if (LISTEN.node && LISTEN.view === 'live' && LISTEN.away && document.visibilityState === 'visible') { LISTEN.away = false; LISTEN.node.querySelector('.lbtn.solid')?.classList.add('nudge') } }
 window.addEventListener('focus', callModeBack); document.addEventListener('visibilitychange', callModeBack)
 
 /* ---------- Call Block: an auto-dialing session through the Prospects list ----------
