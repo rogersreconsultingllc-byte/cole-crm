@@ -1589,7 +1589,7 @@ function paintReview(node, c) {
         next: o === 'Wrong number' ? c.next_follow_up : nextDate.value, nextTime: nextTime.value || null, nextNote,
         meeting: o === 'Meeting set', propertyId: o === 'Meeting set' ? (mAbout.value || null) : null,
         phoneStatus: o === 'Left voicemail' ? 'Voicemail' : o === 'Wrong number' ? 'Wrong number' : o === 'No answer' ? null : 'Good',
-        tags, outcome: o, transcript: keep.checked && transcript ? transcript : null })
+        tags, outcome: o, transcript: keep.checked && transcript && !['Left voicemail', 'No answer', 'Wrong number'].includes(o) ? transcript : null })
       toast(`${o} saved for ${c.name}` + (o !== 'Wrong number' && nextDate.value ? ' · next ' + fmt(nextDate.value, { weekday: 'short', month: 'short', day: 'numeric' }) : ''))
       render({ soft: true })
       if (queueNext) { QUEUE.done.add(c.id); DRAWER.id = queueNext.id; refreshDrawer(true); openListen(queueNext, { dial: true }) }
@@ -2531,16 +2531,17 @@ function blockOutcome(single) {
   const cur = single || BLOCK.cur; if (!cur || BLOCK.sheet || (!single && !BLOCK.on)) return
   BLOCK.sheet = true
   const { r, ph } = cur
-  const note = el('textarea', { class: 'bs-note', rows: 2, placeholder: 'Optional note — fills in from what you said on the call' })
+  const note = el('textarea', { class: 'bs-note', rows: 2, placeholder: 'Optional note — fills in from what you said on the call' , title: 'Saved only if you pick a spoke outcome, unless you type it yourself' })
   note.value = (BCTX.note && BCTX.note.value.trim()) || (PL.ph === ph.id ? plSummary() : '')
+  if (BCTX.note?.dataset.typed && BCTX.note.value.trim()) note.dataset.typed = '1' // a note you typed yourself always saves
   const pick = async (outcome, status) => {
     closeBlockSheet()
     { const st = inBlock ? BLOCK.dialedAt : SINGLE.at, bk = inBlock ? BLOCK.backAt : SINGLE.backAt; logCallTime('call', st, bk && bk > st ? bk : Date.now(), { prospect_id: r.id }) }
-    if (!inBlock) { SINGLE.cur = null; await recordAttempt(r, ph, outcome, status, note.value.trim()); hideProspectTalking(); return }
+    if (!inBlock) { SINGLE.cur = null; await recordAttempt(r, ph, outcome, status, note.dataset.typed ? note.value.trim() : ''); hideProspectTalking(); return }
     BLOCK.cur = null
     if (/^(wrong number|disconnected)/i.test(outcome)) BLOCK.dials = Math.max(0, BLOCK.dials - 1) // only working numbers count as dials
     paintBlockBar(`Logging ${outcome.toLowerCase()}…`)
-    await recordAttempt(r, ph, outcome, status, note.value.trim(), { block: true })
+    await recordAttempt(r, ph, outcome, status, note.dataset.typed ? note.value.trim() : '', { block: true })
     hideProspectTalking(); blockQueue()
   }
   const talked = fn => () => { closeBlockSheet(); if (inBlock) { BLOCK.cur = null; BLOCK.talks++; pauseBlock() } else SINGLE.cur = null; fn() }
@@ -2754,7 +2755,12 @@ function personBlock(r, b, notes) {
 }
 
 async function recordAttempt(r, ph, outcome, phoneStatus, note, opts = {}) {
-  if (!note && PL.ph === ph.id) note = plSummary()
+  // The call transcriber only saves notes for calls you mark as spoke — voicemails / no answers / bad numbers log just the outcome
+  const spoke = /^(spoke|reached|talked)/i.test(outcome)
+  const autoNote = BCTX.note && !BCTX.note.dataset.typed ? BCTX.note.value.trim() : null
+  if (!spoke && note && (note === autoNote || (PL.ph === ph.id && note === plSummary()))) note = ''
+  if (!note && spoke && PL.ph === ph.id) note = plSummary()
+  if (!spoke && BCTX.note && !BCTX.note.dataset.typed) BCTX.note.value = ''
   if (PL.ph === ph.id || PL.armed === ph.id) { plStop(); PL.finals = []; PL.interim = ''; PL.ph = null; PL.armed = null }
   if (!BLOCK.on) { hideProspectTalking(); if (SINGLE.cur?.ph?.id === ph.id) { if (!BLOCK.sheet) logCallTime('call', SINGLE.at, SINGLE.backAt > SINGLE.at ? SINGLE.backAt : Date.now(), { prospect_id: r.id }); SINGLE.cur = null } }
   const now = nowIso(), T = today()
