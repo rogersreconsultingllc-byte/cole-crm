@@ -2416,7 +2416,7 @@ function paintBlockBar(main, actions = []) {
   if (!BLOCK.on) { BLOCK.bar?.remove(); BLOCK.bar = null; return }
   if (!BLOCK.bar) { BLOCK.bar = el('div', { class: 'blockbar' }); document.body.append(BLOCK.bar) }
   BLOCK.bar.replaceChildren(
-    el('div', { class: 'bb-stats' }, el('b', { text: 'Call block' }), el('span', { class: 'bb-clock', text: fmtDur(Date.now() - BLOCK.start) }),
+    el('div', { class: 'bb-stats' }, el('b', { text: 'Call block' }), el('span', { class: 'bb-clock', text: fmtDur(blockElapsed()) }),
       el('span', { text: `${BLOCK.dials} dial${BLOCK.dials === 1 ? '' : 's'}` }), el('span', { text: `${BLOCK.talks} talked` })),
     el('div', { class: 'bb-main' }, main),
     el('div', { class: 'bb-acts' }, actions,
@@ -2424,20 +2424,22 @@ function paintBlockBar(main, actions = []) {
 }
 function startBlock() {
   if (!P.rows.length) return toast('No buildings in this list to call')
-  Object.assign(BLOCK, { on: true, start: Date.now(), dials: 0, talks: 0, cur: null, away: false, paused: false })
-  clearInterval(BLOCK.tick); BLOCK.tick = setInterval(() => { const c = BLOCK.bar?.querySelector('.bb-clock'); if (c) c.textContent = fmtDur(Date.now() - BLOCK.start) }, 1000)
+  Object.assign(BLOCK, { on: true, start: Date.now(), dials: 0, talks: 0, cur: null, away: false, paused: false, pausedAt: 0, pausedMs: 0 })
+  clearInterval(BLOCK.tick); BLOCK.tick = setInterval(() => { const c = BLOCK.bar?.querySelector('.bb-clock'); if (c) c.textContent = fmtDur(blockElapsed()) }, 1000)
   const startId = BCTX.id && document.querySelector('.drawer') && P.rows.some(x => x.id === BCTX.id) ? BCTX.id : P.rows[0].id
   paintBlockBar('Starting…')
   openBuilding(startId).then(() => blockQueue())
 }
 function endBlock() {
   if (!BLOCK.on) return
-  const msg = `Call block done · ${BLOCK.dials} dials · ${BLOCK.talks} talked · ${fmtDur(Date.now() - BLOCK.start)}`
+  const msg = `Call block done · ${BLOCK.dials} dials · ${BLOCK.talks} talked · ${fmtDur(blockElapsed())}`
   clearInterval(BLOCK.tick); clearInterval(BLOCK.cd); closeBlockSheet()
   Object.assign(BLOCK, { on: false, cur: null, paused: false }); paintBlockBar(); hideProspectTalking(); toast(msg)
 }
-function pauseBlock() { BLOCK.paused = true; clearInterval(BLOCK.cd); paintBlockBar('Paused', [el('button', { class: 'btn small primary', onclick: resumeBlock }, 'Resume')]) }
-function resumeBlock() { BLOCK.paused = false; blockQueue() }
+// Block clock: time spent paused doesn't count
+const blockElapsed = () => (BLOCK.paused && BLOCK.pausedAt ? BLOCK.pausedAt : Date.now()) - BLOCK.start - (BLOCK.pausedMs || 0)
+function pauseBlock() { if (!BLOCK.paused) BLOCK.pausedAt = Date.now(); BLOCK.paused = true; clearInterval(BLOCK.cd); paintBlockBar('Paused', [el('button', { class: 'btn small primary', onclick: resumeBlock }, 'Resume')]) }
+function resumeBlock() { if (BLOCK.paused && BLOCK.pausedAt) BLOCK.pausedMs = (BLOCK.pausedMs || 0) + Date.now() - BLOCK.pausedAt; BLOCK.pausedAt = 0; BLOCK.paused = false; blockQueue() }
 // Find the next number (this card, else the next building) and dial it after a short countdown
 function blockQueue(tries = 0) {
   if (!BLOCK.on || BLOCK.paused) return
