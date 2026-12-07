@@ -1208,3 +1208,10 @@ body:has(.drawer) .tpanel { right: calc(min(560px, 100%) + 16px); }
 .vc-status { font-size: 13px; }
 .vc-mic { font-size: 13.5px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
 .vc-warn { margin-top: 8px; color: #ffcf8a; font-size: 13px; line-height: 1.45; }
+.cancel-yr { padding: 16px 18px; }
+.cy-row { display: flex; flex-wrap: wrap; gap: 12px; }
+.cy { min-width: 170px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 14px; display: flex; flex-direction: column; gap: 2px; }
+.cy.click { cursor: pointer; } .cy.click:hover { border-color: var(--accent); }
+.cy-y { font-size: 10.5px; letter-spacing: .16em; color: var(--muted); }
+.cy b { font-family: var(--serif); font-size: 34px; font-weight: 400; line-height: 1.1; }
+.cy span { font-size: 12px; }

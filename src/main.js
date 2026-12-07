@@ -3187,6 +3187,14 @@ const MEET_SET_RE = /\b(meeting (is )?(set|booked|scheduled|confirmed)|(set|book
 const MEET_NEG_RE = /\b(no meeting|not (set|booked)|didn'?t (set|book)|won'?t meet|doesn'?t want to meet|declined (a |the )?meeting|without (a |setting a )?meeting|to (set|book|schedule)|needs? to (set|book)|next step|circle back|try(ing)? to|hop(e|ing) to|plan(ning)? to|wants? to|goal|should)\b/ // a note about a meeting he still wants to set isn't a meeting set
 // A call note that set a meeting is still a conversation (counts as a dial + conversation too)
 const isTalkMeeting = n => { const l = String(n || '').trim().toLowerCase(); return !/^(meeting set|booked in-person meeting)/.test(l) && MEET_SET_RE.test(l) && !MEET_NEG_RE.test(l) }
+// A cancelled meeting still counts as a meeting set (or held) in the KPIs — returns that kind, or null if not a cancellation.
+// No-shows and duplicates are not counted.
+function cancelledKind(n) {
+  const l = String(n || '').trim().toLowerCase()
+  if (/^meeting cancel/.test(l)) { const k = convKind(String(n).replace(/^[\s\S]*?\bwas:\s*/i, '')); return k === 'mheld' ? 'mheld' : 'mset' }
+  if (/^(meeting set|booked in-person meeting)/.test(l) && /\bcancel(l?ed)?\b/.test(l) && !/no[- ]show/.test(l)) return 'mset'
+  return null
+}
 function convKind(n) {
   const t = String(n || '').trim(), l = t.toLowerCase()
   if (/^(no answer|didnt answer|didn't answer)/.test(l) || /^called \(.*no answer/.test(l)) return 'na'
@@ -3261,7 +3269,7 @@ const fmtHM = sec => { sec = Math.round(sec || 0); const h = Math.floor(sec / 36
 const KPI_METRICS = [
   ['dials', 'Calls (working #s)'], ['total', 'Total dials (incl. bad #s)'], ['people', 'Owners dialed'], ['connects', 'Conversations'], ['rate', 'Contact rate'],
   ['vm', 'Voicemails left'], ['bad', 'Bad numbers'], ['mset', 'Meetings set'], ['mheld', 'Meetings attended'], ['m2', '2nd meetings'],
-  ['bov', 'Proposals (strategic analyses)'], ['listing', 'Exclusives'], ['newc', 'New contacts'], ['texts', 'People texted'], ['textin', 'Text replies'], ['talktime', 'Time on calls'], ['blocktime', 'Call block time'],
+  ['bov', 'Proposals (strategic analyses)'], ['listing', 'Exclusives'], ['newc', 'New contacts'], ['texts', 'People texted'], ['textin', 'Text replies'], ['talktime', 'Time on calls'], ['blocktime', 'Call block time'], ['mcancel', 'Meetings cancelled'],
 ]
 function _unusedKpiTargets() { let t = {}; try { t = JSON.parse(localStorage.getItem('kpiTargets') || '{}') } catch { } ; return Object.fromEntries(KPI_METRICS.map(([k, , d]) => [k, t[k] ?? d])) }
 const monday = d => { const x = new Date(d); const w = (x.getDay() + 6) % 7; x.setDate(x.getDate() - w); x.setHours(0, 0, 0, 0); return x }
@@ -3307,7 +3315,7 @@ function kpiIndex() {
 function kpiDay(day) {
   const idx = kpiIndex()
   if (idx.memo.has(day)) return { ...idx.memo.get(day) }
-  const m = { texts: 0, textin: 0, total: 0, dials: 0, people: 0, connects: 0, vm: 0, na: 0, bad: 0, mset: 0, mheld: 0, m2: 0, bov: 0, listing: 0, contract: 0, closed: 0, income: 0, newc: 0, email: 0 }
+  const m = { mcancel: 0, texts: 0, textin: 0, total: 0, dials: 0, people: 0, connects: 0, vm: 0, na: 0, bad: 0, mset: 0, mheld: 0, m2: 0, bov: 0, listing: 0, contract: 0, closed: 0, income: 0, newc: 0, email: 0 }
   const ppl = new Set()
   for (const c of idx.calls.get(day) || []) {
     const o = c.outcome || ''
@@ -3321,6 +3329,8 @@ function kpiDay(day) {
   }
   const seen = new Set()
   for (const v of idx.convos.get(day) || []) {
+    const ck = cancelledKind(v.notes)
+    if (ck) { m.mcancel++; if (!seen.has(v.contact_id + '|' + ck)) { seen.add(v.contact_id + '|' + ck); m[ck]++ } continue }
     const k = convKind(v.notes), key = v.contact_id + '|' + k
     if (k === 'mset' && meetingRepeats().has(v.id)) continue // rescheduled time for a meeting already counted
     if (k === 'mset' && isTalkMeeting(v.notes) && !seen.has(v.contact_id + '|talk')) { seen.add(v.contact_id + '|talk'); m.dials++; m.connects++; ppl.add('c' + v.contact_id) }
@@ -3374,7 +3384,7 @@ function kpiView() {
         WEEK_GOALS[k] ? el('span', { text: WEEK_GOALS[k].map((g, i) => `${TIER[i]} ${+g.toFixed(1)}`).join(' · ') }) : null,
         el('span', { class: 'muted', text: `${k === 'rate' ? (d >= 0 ? '+' : '') + (d * 100).toFixed(1) + ' pts' : (k === 'talktime' || k === 'blocktime') ? (d >= 0 ? '+' : '−') + fmtHM(Math.abs(d)) : (d >= 0 ? '+' : '') + d} vs last wk` })))
   })
-  const rowsDef = [['dials', 'Dials (working #s)'], ['total', 'Total dials (incl. bad #s)'], ['people', 'Owners dialed'], ['connects', 'Conversations'], ['rate', 'Contact rate'], ['vm', 'Voicemails'], ['na', 'No answer'], ['bad', 'Bad numbers'], ['mset', 'Meetings set'], ['mheld', 'Meetings held'], ['m2', '2nd meetings'], ['bov', 'Analyses delivered'], ['listing', 'Listings'], ['newc', 'New contacts'], ['texts', 'People texted'], ['textin', 'Text replies'], ['talktime', 'Time on calls'], ['blocktime', 'Call block time']]
+  const rowsDef = [['dials', 'Dials (working #s)'], ['total', 'Total dials (incl. bad #s)'], ['people', 'Owners dialed'], ['connects', 'Conversations'], ['rate', 'Contact rate'], ['vm', 'Voicemails'], ['na', 'No answer'], ['bad', 'Bad numbers'], ['mset', 'Meetings set'], ['mheld', 'Meetings held'], ['m2', '2nd meetings'], ['bov', 'Analyses delivered'], ['listing', 'Listings'], ['newc', 'New contacts'], ['texts', 'People texted'], ['textin', 'Text replies'], ['talktime', 'Time on calls'], ['blocktime', 'Call block time'], ['mcancel', 'Meetings cancelled']]
   const perDay = weekDays.map(d => { const m = kpiDay(d); m.rate = m.dials ? m.connects / m.dials : 0; return m })
   const daily = el('table', { class: 'kpi-table' },
     el('thead', null, el('tr', null, el('th', { text: '' }), weekDays.map(d => el('th', { text: fmt(d, { weekday: 'short', month: 'numeric', day: 'numeric' }) })), el('th', { text: 'Week' }))),
@@ -3396,6 +3406,7 @@ function kpiView() {
     el('p', { class: 'muted', style: 'margin:-6px 0 12px;font-size:13px', text: `Gold = game · green = target · yellow = floor · red = below floor${isThis ? ` (paced for day ${elapsed} of 5)` : ''}` }),
     el('div', { class: 'kpi-grid' }, cards),
     yearSection(),
+    cancelSection(),
     bestTimesSection(),
     el('div', { class: 'section-title', text: 'Day by day' }),
     el('div', { class: 'card', style: 'overflow-x:auto' }, daily),
@@ -3466,6 +3477,30 @@ function ringGauge(r) {
   const circ = (stroke, dash) => { const c = document.createElementNS(ns, 'circle'); c.setAttribute('cx', 64); c.setAttribute('cy', 64); c.setAttribute('r', R); c.setAttribute('fill', 'none'); c.setAttribute('stroke', stroke); c.setAttribute('stroke-width', 6); if (dash) { c.setAttribute('stroke-dasharray', `${dash} ${C}`); c.setAttribute('stroke-linecap', 'round'); c.setAttribute('transform', 'rotate(-90 64 64)') } return c }
   svg.append(circ('#2c2b28'), circ('#c9ad7a', C * f))
   return el('div', { class: 'lx-ringwrap' }, svg, el('div', { class: 'lx-ringtxt' }, el('b', { text: pct(r) }), el('span', { text: 'Pickup rate' })))
+}
+// Meetings cancelled per year (they still count as meetings set above)
+function cancelSection() {
+  const by = new Map()
+  for (const v of S.convos) { if (!cancelledKind(v.notes)) continue; const y = String(v.talked_on || '').slice(0, 4); if (!y) continue; (by.get(y) || by.set(y, []).get(y)).push(v) }
+  const years = [...by.keys()].sort().reverse()
+  const thisYr = String(today().getFullYear())
+  if (!years.includes(thisYr)) years.unshift(thisYr)
+  return el('div', null,
+    el('div', { class: 'section-title', text: 'Meetings cancelled' }),
+    el('div', { class: 'card cancel-yr' },
+      el('div', { class: 'cy-row' }, years.map(y => { const list = by.get(y) || []
+        const set = S.convos.filter(v => String(v.talked_on || '').startsWith(y) && (convKind(v.notes) === 'mset' || cancelledKind(v.notes) === 'mset')).length
+        return el('div', { class: 'cy' + (list.length ? ' click' : ''), onclick: list.length ? () => openCancelList(y, list) : null },
+          el('div', { class: 'cy-y', text: y }), el('b', { text: list.length }),
+          el('span', { class: 'muted', text: set ? `of ${set} meetings set · ${Math.round(list.length / set * 100)}%` : 'meetings cancelled' })) })),
+      el('p', { class: 'muted', style: 'font-size:12px;margin:10px 2px 0', text: 'Cancelled meetings still count toward meetings set. No-shows aren’t counted here.' })))
+}
+function openCancelList(y, list) {
+  DRAWER.kind = null
+  showDrawer(el('div', { class: 'stack' }, el('h2', { text: `Meetings cancelled · ${y}` }),
+    el('ul', { class: 'list' }, [...list].sort((a, b) => String(b.talked_on).localeCompare(String(a.talked_on))).map(v => { const c = contactById(v.contact_id)
+      return el('li', { class: 'item', onclick: () => c && openContact(c.id) }, el('div', { class: 'who' }, el('div', { class: 'name', text: c?.name || 'Contact' }),
+        el('div', { class: 'sub', text: `${fmt(v.talked_on, { month: 'short', day: 'numeric' })} · ${String(v.notes).replace(/^[\s\S]*?\bwas:\s*/i, '').slice(0, 140)}` }))) }))))
 }
 function bestTimesSection() {
   loadBestTimes()
