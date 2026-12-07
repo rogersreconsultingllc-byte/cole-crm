@@ -150,5 +150,35 @@ export function parseCall(segments, { from = new Date(), priority = 'C' } = {}) 
   }).slice(0, 4)
   const body = useful.map(s => s.replace(/^\w/, c => c.toUpperCase()).replace(/[.?!]*$/, '.')).join(' ')
 
-  return { outcome, tags: [...tags], next, nextTime, body, words }
+  return { outcome, tags: [...tags], next, nextTime, body, words, summary: summarize(segs, useful, tags, outcome) }
+}
+
+// Short third-person summary of what Cole said back to the owner: "Would consider selling next year. Wants the strategic analysis emailed."
+const FILLER = /^(okay|ok|so|alright|all right|yeah|yes|well|great|perfect|awesome|got it|gotcha|sounds good|makes sense|understood|right|and|um+|uh+|like)\b[\s,]*/i
+const LEAD = /^(it sounds like|sounds like|what i'?m hearing is|so what you'?re saying is|you'?re saying|you said|you mentioned|i hear you|if i understand|so basically)\b[\s,]*(that\s+)?/i
+const SWAPS = [[/\b(email|send|call|text|tell|give|show|get|meet|help|with|to|for|at|from|ping|reach|thank)\s+you\b/gi, '$1 them'], [/\byou'?re\b/gi, 'they’re'], [/\byou'?d\b/gi, 'they’d'], [/\byou'?ll\b/gi, 'they’ll'], [/\byou'?ve\b/gi, 'they’ve'], [/\byourself\b/gi, 'themselves'], [/\byour\b/gi, 'their'], [/\byou\b/gi, 'they'],
+  [/\bthey was\b/gi, 'they were'], [/\bthey wants\b/gi, 'they want'], [/\bthey has\b/gi, 'they have'], [/\bthey is\b/gi, 'they are']]
+const KEY = /\b(sell|selling|sold|buy|price|value|worth|cap|lease|tenant|vacan|loan|refi|debt|partner|wife|husband|brother|son|daughter|famil|analysis|valuation|email|send|meet|coffee|call (you|them) back|next (week|month|year)|years?|months?|million|interested|not interested|1031|exchange|tax|estate|retire|hold|keep)\b/i
+function rewrite(s) {
+  let t = s.trim()
+  for (let i = 0; i < 3; i++) t = t.replace(FILLER, '').replace(LEAD, '')
+  for (const [re, to] of SWAPS) t = t.replace(re, to)
+  t = t.replace(/\s+/g, ' ').replace(/[.?!,]*$/, '')
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) + '.' : ''
+}
+function summarize(segs, useful, tags, outcome) {
+  if (!segs.length) return ''
+  if (outcome === 'Left voicemail' || outcome === 'No answer' || outcome === 'Wrong number') return ''
+  const pool = (useful.length ? useful : segs.filter(s => KEY.test(s) && s.split(/\s+/).length >= 4)).slice(0, 6)
+  const seen = new Set(), out = []
+  for (const s of pool) {
+    const r = rewrite(s), k = r.toLowerCase().replace(/[^a-z ]/g, '').split(' ').slice(0, 5).join(' ')
+    if (r.split(/\s+/).length < 3 || seen.has(k)) continue
+    seen.add(k); out.push(r.length > 160 ? r.slice(0, 157).replace(/\s+\S*$/, '') + '…' : r)
+    if (out.length === 3) break
+  }
+  const mood = ['Warm', 'Cold', 'Neutral'].find(t => tags.has(t))
+  const timing = [...tags].find(t => t.startsWith('Timing'))
+  const head = [mood && mood.toLowerCase(), timing && 'timing ' + timing.split('· ')[1]].filter(Boolean).join(', ')
+  return [head ? head.charAt(0).toUpperCase() + head.slice(1) + '.' : '', ...out].filter(Boolean).join(' ')
 }

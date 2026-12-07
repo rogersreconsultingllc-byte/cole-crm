@@ -1181,3 +1181,20 @@ body.bg-plain .card { background: rgba(255,255,255,.04); }
 .callwith.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
 .lbtn.solid.nudge { animation: nudge 1.6s ease-in-out infinite; }
 @keyframes nudge { 0%,100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); } 50% { box-shadow: 0 0 0 8px transparent; } }
+
+/* Talking points while calling */
+.tpoints { display: flex; flex-direction: column; gap: 12px; max-height: 34vh; overflow: auto; padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px; background: rgba(255,255,255,.035); }
+.tp-h { font-size: 10.5px; letter-spacing: .16em; text-transform: uppercase; color: var(--accent); margin-bottom: 6px; }
+.tp-note { display: flex; gap: 10px; font-size: 13.5px; line-height: 1.45; padding: 4px 0; }
+.tp-note b { flex: none; min-width: 62px; font-weight: 500; color: var(--muted); font-size: 12px; padding-top: 1px; }
+.tp-fact { display: flex; flex-direction: column; gap: 1px; font-size: 13.5px; line-height: 1.4; padding: 5px 0; border-top: 1px solid var(--line); }
+.tp-fact:first-of-type { border-top: 0; }
+.tp-fact i { font-style: normal; font-size: 11px; color: var(--muted); }
+.tp-fact a { color: var(--ink); text-decoration: none; border-bottom: 1px dotted color-mix(in srgb, var(--accent) 50%, transparent); align-self: flex-start; }
+.tp-empty { font-size: 13px; color: var(--muted); }
+.tpanel { position: fixed; right: 20px; top: 90px; width: min(380px, calc(100vw - 40px)); z-index: 60; padding: 18px; border-radius: 20px; border: 1px solid var(--line);
+  background: rgba(7,20,42,.94); backdrop-filter: blur(14px); box-shadow: 0 24px 60px rgba(0,0,0,.45); display: flex; flex-direction: column; gap: 12px; animation: tpin .3s ease-out; }
+.tpanel .tp-top { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+.tpanel h3 { margin: 2px 0 4px; font-family: var(--serif); font-weight: 400; font-size: 24px; }
+.tpanel .tpoints { max-height: calc(100vh - 260px); background: none; border: 0; padding: 0 2px; }
+@keyframes tpin { from { opacity: 0; transform: translateX(16px); } }

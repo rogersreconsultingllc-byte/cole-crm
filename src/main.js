@@ -5,6 +5,7 @@ import * as esri from 'esri-leaflet'
 import './style.css'
 import Papa from 'papaparse'
 import { skyState } from './beachgl.js'
+import { micTrack, releaseMic, startRec, keepResult, voiceRecent } from './micgate.js'
 import { parseCall, OUTCOMES, TAG_GROUPS, ALL_TAGS, addBusinessDays as addBiz } from './callparse.js'
 
 /* ---------- Config ---------- */
@@ -1395,7 +1396,7 @@ function stopRec() {
   LISTEN.on = false
   LISTEN.node?.classList.remove('mic-on')
   try { LISTEN.rec?.stop() } catch { }
-  LISTEN.rec = null
+  LISTEN.rec = null; LISTEN.track = null; if (!PL.on) releaseMic()
   clearInterval(LISTEN.timer); LISTEN.timer = null
 }
 function closeListen() { stopRec(); LISTEN.node?.remove(); LISTEN.node = null; document.body.classList.remove('listening') }
@@ -1440,9 +1441,9 @@ function paintCall(node, c) {
       let interim = ''
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const t = e.results[i][0].transcript.trim()
-        if (e.results[i].isFinal) { if (t) LISTEN.finals.push(t) } else interim += ' ' + t
+        if (e.results[i].isFinal) { if (keepResult(e.results[i], LISTEN.finals.at(-1))) LISTEN.finals.push(t) } else interim += ' ' + t
       }
-      LISTEN.interim = interim.trim(); refresh()
+      LISTEN.interim = voiceRecent(1500) ? interim.trim() : ''; refresh()
     }
     rec.onerror = e => {
       if (e.error === 'no-speech' || e.error === 'aborted') return
@@ -1452,10 +1453,10 @@ function paintCall(node, c) {
       startBtn.textContent = 'Try again'
     }
     // Chrome ends recognition after a pause; keep it going until Cole hangs up
-    rec.onend = () => { if (LISTEN.on && LISTEN.rec === rec) { try { rec.start() } catch { } } }
+    rec.onend = () => { if (LISTEN.on && LISTEN.rec === rec) startRec(rec, LISTEN.track) }
     LISTEN.rec = rec; LISTEN.on = true
     node.classList.add('mic-on')
-    try { rec.start() } catch { }
+    micTrack().then(track => { if (LISTEN.rec !== rec || !LISTEN.on) return; LISTEN.track = track; startRec(rec, track) })
     if (!LISTEN.started) LISTEN.started = Date.now()
     clearInterval(LISTEN.timer); LISTEN.timer = setInterval(() => { clock.textContent = 'On call · ' + elapsed() }, 1000)
     clock.textContent = 'On call · ' + elapsed()
@@ -1487,12 +1488,13 @@ function paintCall(node, c) {
         p || c.address ? el('a', { class: 'laddr', href: mapLink(p || c), target: '_blank', rel: 'noopener', title: 'Open in Google Maps', text: '📍 ' + [(p || c).address, (p || c).city].filter(Boolean).join(', ') }) : null,
         el('div', { class: 'lfacts' },
           el('span', { text: `${c.priority || 'C'} · ${c.contact_type || 'Seller'}` }),
-          last ? el('span', { text: 'Last: ' + fmt(last.talked_on) + ' — ' + String(last.notes || '').slice(0, 90) }) : el('span', { text: 'First conversation' })),
+          last ? el('span', { text: 'Last talked ' + fmt(last.talked_on, { month: 'short', day: 'numeric' }) + ' — notes on the right' }) : el('span', { text: 'First conversation' })),
         el('div', { class: 'ltip', text: 'Say “a strategic analysis of the building,” not BOV or proposal.' }),
         tel ? el('a', { class: 'lcall', href: tel, onclick: () => { LISTEN.dialedAt = Date.now(); LISTEN.away = false; setTimeout(() => { if (!LISTEN.on) begin() }, 1200) } }, el('span', { text: 'Call' }), el('b', { text: num })) : el('div', { class: 'muted', text: 'No phone number on this contact' }),
         el('div', { class: 'lactions' }, startBtn, reviewBtn)),
       el('section', { class: 'lright' },
         el('div', { class: 'lwave', 'aria-hidden': 'true' }, Array.from({ length: 28 }, (_, i) => el('i', { style: `animation-delay:-${(i * .13 % 1.1).toFixed(2)}s` }))),
+        contactTalking(c),
         el('div', { class: 'llabel', text: 'What you said' }), said,
         el('div', { class: 'llabel', text: 'Picked up so far' }), chips))))
   refresh()
@@ -1527,7 +1529,7 @@ function paintReview(node, c) {
     const t = nextTime.value ? ' at ' + fmtTime(nextTime.value) : ''
     return `${fmt(nextDate.value, { weekday: 'short', month: 'short', day: 'numeric' })}${t}${mWhere.value.trim() ? ' — ' + mWhere.value.trim() : ''}`
   }
-  const writeNote = () => { if (!st.noteEdited) note.value = outcomeNote(st.outcome, r.body, when()) }
+  const writeNote = () => { if (!st.noteEdited) note.value = outcomeNote(st.outcome, r.summary || r.body, when()) }
   const defaultsFor = o => {
     const d = o === 'No answer' ? addBiz(T, 1) : o === 'Left voicemail' ? addBiz(T, 2) : o === 'Not interested' ? addCadence(T, 'C') : o === 'Meeting set' ? (r.outcome === 'Meeting set' && r.next ? r.next : addBiz(T, 2)) : (r.next && r.outcome === o ? r.next : addCadence(T, pri.value))
     if (o !== 'Wrong number') nextDate.value = ymd(d)
@@ -2352,6 +2354,7 @@ function plSummary() {
   const segs = plText(); if (!segs.length) return ''
   const r = parseCall(segs)
   const said = segs.join('. ').replace(/\s+/g, ' ').trim()
+  if (r.summary) return r.summary.slice(0, 600)
   return (r.body && r.body.length > 40 ? r.body : said.charAt(0).toUpperCase() + said.slice(1)).slice(0, 600)
 }
 function plPaint() {
@@ -2371,18 +2374,18 @@ function plStart(ph) {
   const rec = new SpeechRec(); rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true
   rec.onresult = e => {
     let interim = ''
-    for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0].transcript.trim(); if (e.results[i].isFinal) { if (t) PL.finals.push(t) } else interim += ' ' + t }
-    PL.interim = interim.trim(); plFill(); plPaint()
+    for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0].transcript.trim(); if (e.results[i].isFinal) { if (keepResult(e.results[i], PL.finals.at(-1))) PL.finals.push(t) } else interim += ' ' + t }
+    PL.interim = voiceRecent(1500) ? interim.trim() : ''; plFill(); plPaint()
   }
   rec.onerror = e => { if (e.error === 'not-allowed') { toast('Mic blocked — allow the microphone for this site to get call notes'); plStop() } }
-  rec.onend = () => { if (PL.on && PL.rec === rec) { try { rec.start() } catch { } } }
+  rec.onend = () => { if (PL.on && PL.rec === rec) startRec(rec, PL.track) }
   PL.rec = rec; PL.on = true
-  try { rec.start() } catch { }
+  micTrack().then(track => { if (PL.rec !== rec || !PL.on) return; PL.track = track; startRec(rec, track) })
   plPaint()
 }
 function plStop() {
   PL.on = false; try { PL.rec?.stop() } catch { }
-  PL.rec = null; clearTimeout(PL.timer); plPaint()
+  PL.rec = null; PL.track = null; if (!LISTEN.on) releaseMic(); clearTimeout(PL.timer); plPaint()
 }
 // Start listening a moment after the dial so Webex opens first
 const plArm = ph => { clearTimeout(PL.timer); PL.armed = ph?.id ?? null; PL.timer = setTimeout(() => plStart(ph), 1200) }
@@ -2431,7 +2434,7 @@ function endBlock() {
   if (!BLOCK.on) return
   const msg = `Call block done · ${BLOCK.dials} dials · ${BLOCK.talks} talked · ${fmtDur(Date.now() - BLOCK.start)}`
   clearInterval(BLOCK.tick); clearInterval(BLOCK.cd); closeBlockSheet()
-  Object.assign(BLOCK, { on: false, cur: null, paused: false }); paintBlockBar(); toast(msg)
+  Object.assign(BLOCK, { on: false, cur: null, paused: false }); paintBlockBar(); hideProspectTalking(); toast(msg)
 }
 function pauseBlock() { BLOCK.paused = true; clearInterval(BLOCK.cd); paintBlockBar('Paused', [el('button', { class: 'btn small primary', onclick: resumeBlock }, 'Resume')]) }
 function resumeBlock() { BLOCK.paused = false; blockQueue() }
@@ -2468,6 +2471,7 @@ function blockDial(nx) {
   ;[...document.querySelectorAll('.drawer .pphone a.tel')].find(a => a.getAttribute('href') === telHref(nx.ph.phone))?.closest('.pphone')?.classList.add('calling')
   location.href = telHref(nx.ph.phone)
   plArm(nx.ph)
+  showProspectTalking(nx.r, nx.b)
   paintBlockBar(el('span', null, 'On call: ', el('b', { text: nx.r.owner_name }), ' ', bAddrLink(nx.b), ` · ${nx.ph.phone}`),
     [el('button', { class: 'btn small primary', onclick: blockOutcome }, 'Hung up'), el('button', { class: 'btn small', onclick: pauseBlock }, 'Pause')])
 }
@@ -2491,7 +2495,7 @@ function blockOutcome() {
     closeBlockSheet(); BLOCK.cur = null
     paintBlockBar(`Logging ${outcome.toLowerCase()}…`)
     await recordAttempt(r, ph, outcome, status, note.value.trim())
-    blockQueue()
+    hideProspectTalking(); blockQueue()
   }
   const talked = fn => () => { closeBlockSheet(); BLOCK.cur = null; BLOCK.talks++; pauseBlock(); fn() }
   const btns = BLOCK_OUTCOMES.map(([label, outcome, status], i) => el('button', { class: 'bs-btn', onclick: () => pick(outcome, status) }, el('kbd', { text: i + 1 }), label))
@@ -2637,7 +2641,7 @@ function personBlock(r, b, notes) {
     const lastNote = (r.prospect_calls || []).filter(c => c.phone_id === ph.id && c.notes).sort((a, c) => String(c.called_at).localeCompare(String(a.called_at)))[0]
     return el('div', { class: 'pphone' + (PHONE_BAD.includes(ph.status) ? ' dead' : '') },
       el('div', { class: 'pp-top' },
-        el('a', { class: 'tel', href: telHref(ph.phone), onclick: () => plArm(ph), text: ph.phone }),
+        el('a', { class: 'tel', href: telHref(ph.phone), onclick: () => { plArm(ph); const who = BCTX.b ? bPeople(BCTX.b).find(x => (x.prospect_phones || []).some(y => y.id === ph.id)) : null; showProspectTalking(who, BCTX.b) }, text: ph.phone }),
         ph.phone_type ? el('span', { class: 'muted', text: ph.phone_type }) : null,
         el('span', { class: 'ptag ' + slug(ph.status), text: ph.status }),
         ph.attempts ? el('span', { class: 'muted', style: 'font-size:12px', text: `${ph.attempts}×${ph.last_called_at ? ' · last ' + fmt(ph.last_called_at.slice(0, 10)) : ''}` }) : null),
@@ -2698,6 +2702,7 @@ function personBlock(r, b, notes) {
 async function recordAttempt(r, ph, outcome, phoneStatus, note) {
   if (!note && PL.ph === ph.id) note = plSummary()
   if (PL.ph === ph.id || PL.armed === ph.id) { plStop(); PL.finals = []; PL.interim = ''; PL.ph = null; PL.armed = null }
+  if (!BLOCK.on) hideProspectTalking()
   const now = nowIso(), T = today()
   const phones = (r.prospect_phones || []).map(x => x.id === ph.id ? { ...x, status: phoneStatus, last_called_at: now } : x)
   const liveLeft = phones.filter(x => !PHONE_BAD.includes(x.status))
@@ -4320,6 +4325,90 @@ async function runCapImport(rows, map, status, out) {
   closeDrawer(); CAP.src = 'all'; loadCap(true)
 }
 
+/* ---------- Talking points while calling ----------
+   Pops up what you already know (past call notes, your notes) and things worth bringing up:
+   the building's own last sale, recent sales nearby, a strategic analysis you delivered, a listing, and local cap rates. */
+const TP_CACHE = new Map()
+const milesBetween = (a, b) => { if (a?.lat == null || b?.lat == null) return null; const R = 3959, r = x => x * Math.PI / 180; const dLa = r(b.lat - a.lat), dLo = r(b.lng - a.lng); const h = Math.sin(dLa / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)) }
+const isMedical = t => /medic|health|clinic|dental|surg|dialysis/i.test(t || '')
+async function tpFacts(x) {
+  const key = [x.address, x.city, x.county].join('|')
+  if (TP_CACHE.has(key)) return TP_CACHE.get(key)
+  const facts = []
+  if (x.last_sale_date) {
+    const yrs = Math.floor((Date.now() - new Date(x.last_sale_date)) / 3.156e10)
+    facts.push({ k: 'Their purchase', t: `Bought ${fmt(x.last_sale_date, { month: 'short', year: 'numeric' })}${x.last_sale_price ? ' for ' + moneyShort(x.last_sale_price) : ''}${yrs >= 1 ? ` — ${yrs} year${yrs > 1 ? 's' : ''} of hold` : ''}` })
+  }
+  const since = new Date(); since.setMonth(since.getMonth() - 18)
+  const jobs = []
+  if (x.county) jobs.push(sb.from('market_sales').select('sale_date,address,city,lat,lng,product_type,building_sf,price,price_psf,cap_rate,buyer').eq('county', x.county).gte('sale_date', ymd(since)).order('sale_date', { ascending: false }).limit(60).then(({ data }) => {
+    const mine = norm(x.address)
+    const rows = (data || []).filter(s => s.price && norm(s.address) !== mine && !/^land/i.test(s.product_type || ''))
+      .map(s => ({ ...s, mi: milesBetween(x, s), same: isMedical(s.product_type) === isMedical(x.product_type) }))
+      .sort((a, b) => (b.same - a.same) || ((a.mi ?? 99) - (b.mi ?? 99)) || String(b.sale_date).localeCompare(String(a.sale_date))).slice(0, 3)
+    for (const s of rows) facts.push({ k: 'Recent sale nearby', t: `${s.address}${s.city ? ', ' + s.city : ''} sold ${fmt(s.sale_date, { month: 'short', year: 'numeric' })} for ${moneyShort(s.price)}${s.price_psf ? ` ($${Math.round(s.price_psf)}/SF)` : ''}${s.cap_rate ? ` at a ${capPct(s.cap_rate)} cap` : ''}${s.mi != null ? ` · ${s.mi.toFixed(1)} mi away` : ''}`, href: mapLink(s) })
+  }))
+  if (x.address) jobs.push(sb.from('listings').select('list_price,price_psf,list_date,listing_firm,status').ilike('property_address', x.address.split(/\s+/).slice(0, 3).join(' ') + '%').limit(1).then(({ data }) => {
+    const l = data?.[0]; if (!l) return
+    const days = l.list_date ? Math.round((Date.now() - new Date(l.list_date)) / 864e5) : null
+    facts.push({ k: 'On the market', t: `Listed${l.listing_firm ? ' with ' + l.listing_firm : ''}${l.list_price ? ' at ' + moneyShort(l.list_price) : ''}${days ? ` — ${days} days on market` : ''}${l.status ? ' (' + l.status + ')' : ''}` })
+  }))
+  if (x.county) jobs.push(sb.from('cap_comps').select('cap_rate,property_type,cap_basis').eq('county', x.county).not('cap_rate', 'is', null).neq('cap_basis', 'Pro forma').then(({ data }) => {
+    const type = isMedical(x.product_type) ? 'Medical office' : 'Office'
+    let rows = (data || []).filter(r => r.property_type === type); if (rows.length < 3) rows = data || []
+    if (rows.length >= 3) facts.push({ k: 'Cap rates', t: `${rows === data ? 'Office & medical' : type} in ${x.county}: median ${capPct(median(rows.map(r => +r.cap_rate)))} asking across ${rows.length} comps` })
+  }))
+  await Promise.race([Promise.all(jobs.map(j => Promise.resolve(j).catch(() => { }))), new Promise(r => setTimeout(r, 6000))]) // never leave the panel spinning
+  const order = ['Their purchase', 'Strategic analysis', 'On the market', 'Recent sale nearby', 'Cap rates']
+  facts.sort((a, b) => order.indexOf(a.k) - order.indexOf(b.k))
+  TP_CACHE.set(key, facts); setTimeout(() => TP_CACHE.delete(key), 10 * 60 * 1000)
+  return facts
+}
+// notes: [{ d: date, t: text }] newest first; extra: facts known up front (e.g. a strategic analysis)
+function talkingPoints(x, notes = [], extra = []) {
+  const notesBox = notes.length ? el('div', { class: 'tp-sec' }, el('div', { class: 'tp-h', text: 'From your past calls & notes' }),
+    notes.slice(0, 5).map(n => el('div', { class: 'tp-note' }, n.d ? el('b', { text: fmt(n.d, { month: 'short', day: 'numeric', year: '2-digit' }) }) : null, el('span', { text: n.t })))) : el('div', { class: 'tp-sec' }, el('div', { class: 'tp-h', text: 'From your past calls & notes' }), el('div', { class: 'tp-empty', text: 'First conversation — nothing logged yet.' }))
+  const facts = el('div', { class: 'tp-sec' }, el('div', { class: 'tp-h', text: 'Worth bringing up' }), el('div', { class: 'tp-empty', text: 'Looking up sales and comps…' }))
+  const paint = list => facts.replaceChildren(el('div', { class: 'tp-h', text: 'Worth bringing up' }),
+    ...(list.length ? list.map(f => el('div', { class: 'tp-fact' }, el('i', { text: f.k }), f.href ? el('a', { href: f.href, target: '_blank', rel: 'noopener', text: f.t }) : el('span', { text: f.t }))) : [el('div', { class: 'tp-empty', text: 'Nothing new to point to on this one.' })]))
+  tpFacts(x).then(list => paint([...extra, ...list])).catch(() => paint(extra))
+  return el('div', { class: 'tpoints' }, notesBox, facts)
+}
+// Contact (Call Mode): past conversations + contact notes; strategic analysis if one was delivered
+function contactTalking(c) {
+  const p = primaryProp(c) || {}
+  const convs = convosFor(c.id).filter(v => !isText(v.notes) && v.notes)
+  const notes = convs.map(v => ({ d: v.talked_on, t: String(v.notes).slice(0, 260) }))
+  if (c.next_note) notes.unshift({ d: null, t: 'Next step: ' + c.next_note })
+  if (c.notes) notes.push({ d: null, t: String(c.notes).slice(0, 260) })
+  const extra = []
+  const sa = convs.find(v => /strategic analysis|\bbov\b|valuation|broker opinion/i.test(v.notes))
+  if (propsFor(c.id).some(x => ['BOV', 'Listing'].includes(x.stage)) || sa) extra.push({ k: 'Strategic analysis', t: sa ? `You talked about / delivered a strategic analysis on ${fmt(sa.talked_on, LONG)} — ask what they thought of it` : 'You delivered a strategic analysis on this building — ask what they thought of it' })
+  return talkingPoints({ address: p.address || c.address, city: p.city || c.city, county: p.county || c.county, lat: p.lat, lng: p.lng, product_type: p.product_type, last_sale_date: p.last_sale_date, last_sale_price: p.last_sale_price }, notes, extra)
+}
+// Prospect owner on a building: their past call notes, callback note, owner/building notes
+function prospectTalking(r, b) {
+  const calls = [...(r?.prospect_calls || [])].filter(k => k.notes).sort((a, z) => String(z.called_at).localeCompare(String(a.called_at)))
+  const notes = calls.map(k => ({ d: k.called_at, t: `${k.outcome ? k.outcome + ' — ' : ''}${String(k.notes).slice(0, 240)}` }))
+  if (r?.callback_note) notes.unshift({ d: r.next_attempt_on, t: 'Callback: ' + r.callback_note })
+  if (r?.notes) notes.push({ d: null, t: String(r.notes).slice(0, 240) })
+  if (b?.notes) notes.push({ d: null, t: 'Building: ' + String(b.notes).slice(0, 240) })
+  return talkingPoints({ address: b?.address, city: b?.city, county: b?.county, lat: b?.lat, lng: b?.lng, product_type: b?.product_type, last_sale_date: b?.last_sale_date, last_sale_price: b?.last_sale_price }, notes)
+}
+const TPP = { node: null, key: null }
+function showProspectTalking(r, b) {
+  const key = (r?.id || '') + '|' + (b?.id || '')
+  if (TPP.node && TPP.key === key) return
+  hideProspectTalking()
+  TPP.key = key
+  TPP.node = el('aside', { class: 'tpanel' },
+    el('div', { class: 'tp-top' }, el('div', null, el('div', { class: 'eyebrow', text: 'On this call' }), el('h3', { text: r?.owner_name || 'Owner' }), bAddrLink(b)),
+      el('button', { class: 'btn small ghost', onclick: hideProspectTalking }, 'Hide')),
+    prospectTalking(r, b))
+  document.body.append(TPP.node)
+}
+function hideProspectTalking() { TPP.node?.remove(); TPP.node = null; TPP.key = null }
+
 /* ---------- Import list tab ---------- */
 const IMPORT = { node: null, loaded: false }
 function importView() {
@@ -4339,4 +4428,4 @@ function importView() {
 boot()
 
 // Dev-only hook for testing Call Mode without signing in (removed from production builds)
-if (import.meta.env.DEV) window.__cm = { openListen, paintReview, LISTEN, S, BT, bestTimesSection, render, openContact, KPI, buildingDetail, showDrawer, BCTX, CAP, BLOCK, paintBlockBar, blockOutcome, bAddrLink, plPaint, PL }
+if (import.meta.env.DEV) window.__cm = { openListen, paintReview, LISTEN, S, BT, bestTimesSection, render, openContact, KPI, buildingDetail, showDrawer, BCTX, CAP, BLOCK, paintBlockBar, blockOutcome, bAddrLink, plPaint, PL, showProspectTalking, openListen }
