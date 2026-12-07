@@ -2465,6 +2465,7 @@ function blockQueue(tries = 0) {
 }
 function blockDial(nx) {
   if (!BLOCK.on) return
+  if (nx.b && BCTX.id !== nx.b.id) { BLOCK.ready = null; clearInterval(BLOCK.cd); return blockQueue() } // screen moved on — re-check before dialing
   BLOCK.ready = null; clearInterval(BLOCK.cd)
   BLOCK.cur = nx; BLOCK.dials++; BLOCK.away = false; BLOCK.dialedAt = Date.now()
   document.querySelectorAll('.pphone.calling').forEach(n => n.classList.remove('calling'))
@@ -2502,7 +2503,7 @@ function blockOutcome(single) {
     if (!inBlock) { SINGLE.cur = null; await recordAttempt(r, ph, outcome, status, note.value.trim()); hideProspectTalking(); return }
     BLOCK.cur = null
     paintBlockBar(`Logging ${outcome.toLowerCase()}…`)
-    await recordAttempt(r, ph, outcome, status, note.value.trim())
+    await recordAttempt(r, ph, outcome, status, note.value.trim(), { block: true })
     hideProspectTalking(); blockQueue()
   }
   const talked = fn => () => { closeBlockSheet(); if (inBlock) { BLOCK.cur = null; BLOCK.talks++; pauseBlock() } else SINGLE.cur = null; fn() }
@@ -2715,7 +2716,7 @@ function personBlock(r, b, notes) {
         el('button', { class: 'btn small danger', onclick: e => deleteProspect(r, e.currentTarget) }, 'Delete'))])
 }
 
-async function recordAttempt(r, ph, outcome, phoneStatus, note) {
+async function recordAttempt(r, ph, outcome, phoneStatus, note, opts = {}) {
   if (!note && PL.ph === ph.id) note = plSummary()
   if (PL.ph === ph.id || PL.armed === ph.id) { plStop(); PL.finals = []; PL.interim = ''; PL.ph = null; PL.armed = null }
   if (!BLOCK.on) { hideProspectTalking(); if (SINGLE.cur?.ph?.id === ph.id) SINGLE.cur = null }
@@ -2733,6 +2734,14 @@ async function recordAttempt(r, ph, outcome, phoneStatus, note) {
   ])
   const err = res.find(x => x.error); if (err) { toast(err.error.message); return }
   const msg = status === 'Bad data' ? 'No live numbers left — moved to the skip-trace list' : status === 'Do not call' ? 'Marked do not call' : `${outcome} logged · back in the queue after owners you haven’t called`
+  // In a call block the block decides what to dial next — just reload this building so it sees the number as called
+  // Logged from the drawer buttons during a block call → same as the block card: log, then let the block dial the next number
+  const fromDrawerInBlock = !opts.block && BLOCK.on && BLOCK.cur?.ph?.id === ph.id
+  if (opts.block || fromDrawerInBlock) {
+    toast(msg); refreshProspects(); if (BCTX.id) await openBuilding(BCTX.id, { back: true })
+    if (fromDrawerInBlock) { closeBlockSheet(); BLOCK.cur = null; hideProspectTalking(); blockQueue() }
+    return
+  }
   // Every number for every owner on this building tried today (or dead)? Move straight to the next building.
   const todayStr = ymd(T)
   const tried = x => PHONE_BAD.includes(x.status) || (x.last_called_at && ymd(new Date(x.last_called_at)) === todayStr)
