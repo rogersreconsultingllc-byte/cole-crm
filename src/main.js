@@ -1405,7 +1405,7 @@ function offerInvite(c, { date, time, nextNote, propertyId } = {}) {
   const loc = el('input', { value: virtual ? '' : where, placeholder: 'Location' })
   const status = el('div', { class: 'muted', style: 'font-size:12.5px' })
   const subject = `${c.name} / Cole Rogers — Marcus & Millichap${p?.address ? ' · ' + p.address : ''}`
-  const body = `Hi ${String(c.name).split(/[ &]/)[0]},\n\nLooking forward to connecting${p?.address ? ' about ' + p.address + (p.city ? ', ' + p.city : '') : ''}. I'll walk you through a strategic analysis of the building and where the market is today.\n\nCole Rogers & Anthony Giordano\nMarcus & Millichap\n(813) 387-4703`
+  const body = `Hi ${String(c.name).split(/[ &]/)[0]},\n\nCole Rogers & Anthony Giordano\nMarcus & Millichap\n(813) 387-4703`
   const go = async () => {
     const em = email.value.trim()
     if (em && em !== (c.email || '')) { const { error } = await sb.from('contacts').update({ email: em, updated_at: nowIso() }).eq('id', c.id); if (!error) { c.email = em; loadTable('contacts') } }
