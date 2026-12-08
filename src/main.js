@@ -2839,6 +2839,21 @@ function personBlock(r, b, notes) {
       PRIS.map(p => el('button', { class: 'chip pri-chip' + (r.priority === p ? ' on' : ''), title: r.priority === p ? 'Remove tag' : `Tag as ${priName(p)}`, onclick: async e => {
         e.currentTarget.disabled = true
         const v = r.priority === p ? null : p, was = r.priority || null
+        // Tagging an owner A / B / C makes them a contact (so they're in your contacts, meetings dropdown and follow-ups)
+        if (v && v !== 'M') {
+          try {
+            const id = await convertProspect(r, null, { priority: v, tagOnly: true, convNote: `Note: tagged ${v} from the prospect list`,
+              next: ymd(addCadence(today(), v)), nextNote: 'Follow up — tagged ' + v + ' from prospecting' })
+            pushUndo(`adding ${r.owner_name} to contacts`, async () => {
+              okq(await sb.from('conversations').delete().eq('contact_id', id))
+              okq(await sb.from('properties').delete().eq('contact_id', id))
+              okq(await sb.from('contacts').delete().eq('id', id))
+              okq(await sb.from('prospects').update({ status: r.status, converted_contact_id: null, priority: was, updated_at: nowIso() }).eq('id', r.id))
+              await Promise.all([loadTable('contacts'), loadTable('conversations'), loadTable('properties')])
+            })
+          } catch (x) { toast(x.message || String(x)); e.currentTarget.disabled = false }
+          return
+        }
         const { error } = await sb.from('prospects').update({ priority: v, updated_at: nowIso() }).eq('id', r.id)
         if (error) { toast(error.message); return }
         pushUndo(`${r.owner_name}’s tag`, async () => { okq(await sb.from('prospects').update({ priority: was, updated_at: nowIso() }).eq('id', r.id)); r.priority = was })
@@ -3016,7 +3031,7 @@ function personBuildings(r) {
   return [BCTX.b && bPeople(BCTX.b).some(x => x.id === r.id) ? BCTX.id : null, ...(r.prospect_building_people || []).map(x => x.building_id)].filter((v, i, a) => v && a.indexOf(v) === i)
 }
 // Turn a prospect into a contact: one card, every building they own on it, the conversation logged, follow-up set
-async function convertProspect(r, ph, { meeting, priority, type = 'Seller', convNote, aboutId, myB, next, nextTime, nextNote, meetWhen }) {
+async function convertProspect(r, ph, { meeting, priority, type = 'Seller', convNote, aboutId, myB, next, nextTime, nextNote, meetWhen, tagOnly }) {
   const T = today()
   myB = myB || personBuildings(r)
   aboutId = aboutId || myB[0]
@@ -3026,7 +3041,7 @@ async function convertProspect(r, ph, { meeting, priority, type = 'Seller', conv
   while (used.has(id)) id = base + '-' + n++
   const goodPhone = ph || (r.prospect_phones || []).find(x => !PHONE_BAD.includes(x.status))
   const aq = r.property_address ? [r.property_address, r.city, 'FL', r.zip].filter(Boolean).join(', ') : null
-  const contact = { id, name: r.owner_name, company: r.company, priority, contact_type: type, phone: goodPhone?.phone || null, email: r.email,
+  const contact = { id, name: r.owner_name, company: r.company, priority, // tagged/converted prospects keep their tag as priority contact_type: type, phone: goodPhone?.phone || null, email: r.email,
     address: r.property_address, address_query: aq, city: r.city, county: r.county, lat: r.lat, lng: r.lng, parcel_id: r.parcel_id,
     next_follow_up: next || null, next_time: nextTime || null, next_note: nextNote || null, last_contact: ymd(T),
     notes: [r.mailing_address ? 'Mailing: ' + [r.mailing_address, r.mailing_city, r.mailing_state, r.mailing_zip].filter(Boolean).join(', ') : null, r.notes, 'Converted from prospect list' + (r.source ? ` (${r.source})` : '')].filter(Boolean).join('\n') }
@@ -3045,6 +3060,14 @@ async function convertProspect(r, ph, { meeting, priority, type = 'Seller', conv
   if (!myB.length && r.property_address) await sb.from('properties').insert({ contact_id: id, address: r.property_address, address_query: aq, city: r.city, county: r.county, lat: r.lat, lng: r.lng, parcel_id: r.parcel_id, product_type: r.product_type, building_sf: r.building_sf, year_built: r.year_built, stage: meeting ? 'Meeting' : 'Contacted', stage_updated_at: nowIso() })
   const { error: e2 } = await sb.from('conversations').insert({ contact_id: id, talked_on: ymd(T), notes: convNote, property_id: aboutPropId }); if (e2) throw e2
   if (ph) await sb.from('prospect_phones').update({ status: 'Good', attempts: (ph.attempts || 0) + 1, last_called_at: nowIso() }).eq('id', ph.id)
+  if (tagOnly) { // just a tag — not a call, so nothing goes in your dial log / KPIs
+    await sb.from('prospects').update({ status: 'Converted', priority, converted_contact_id: id, next_attempt_on: null, callback_time: null, callback_note: null, updated_at: nowIso() }).eq('id', r.id)
+    await Promise.all([loadTable('contacts'), loadTable('conversations'), loadTable('properties')])
+    refreshProspects(); locateMissing()
+    if (BCTX.id) openBuilding(BCTX.id, { back: true })
+    toast(`${r.owner_name} tagged ${priority} — added to your contacts · follow up ${fmt(next, { weekday: 'short', month: 'short', day: 'numeric' })}`)
+    return id
+  }
   await sb.from('prospect_calls').insert({ prospect_id: r.id, phone_id: ph?.id || null, outcome: meeting ? `Reached — meeting set → contact (${priority})${ph ? ' (' + ph.phone + ')' : ''}` : `Talked → contact (${priority})${ph ? ' (' + ph.phone + ')' : ''}`, notes: convNote })
   await sb.from('prospects').update({ status: 'Converted', converted_contact_id: id, next_attempt_on: null, callback_time: null, callback_note: null, last_attempt_at: nowIso(), attempts: (r.attempts || 0) + 1, updated_at: nowIso() }).eq('id', r.id)
   await Promise.all([loadTable('contacts'), loadTable('conversations'), loadTable('properties')])
