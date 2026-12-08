@@ -1349,7 +1349,8 @@ async function logCall(c, { note, talked, priority, next, nextTime, nextNote, me
   if (outcome) row.outcome = outcome
   if (transcript) row.transcript = transcript
   if (talked === ymd(today())) row.called_at = nowIso() // exact time, for best-times-to-call
-  const { error: e1 } = await sb.from('conversations').insert(row)
+  const before = { priority: c.priority ?? null, next_follow_up: c.next_follow_up ?? null, next_time: c.next_time ?? null, next_note: c.next_note ?? null, last_contact: c.last_contact ?? null }
+  const { data: ins, error: e1 } = await sb.from('conversations').insert(row).select('id').single()
   if (e1) throw e1
   if (ph && phoneStatus && phoneStatus !== ph.status && !(phoneStatus === 'Voicemail' && ph.status === 'Good')) {
     await sb.from('contact_phones').update({ status: phoneStatus }).eq('id', ph.id)
@@ -1358,6 +1359,11 @@ async function logCall(c, { note, talked, priority, next, nextTime, nextNote, me
   if (!c.last_contact || c.last_contact <= talked) patch.last_contact = talked
   const { error: e2 } = await sb.from('contacts').update(patch).eq('id', c.id)
   if (e2) throw e2
+  pushUndo(`${outcome || String(note || 'call').split(' — ')[0].slice(0, 40)} for ${c.name}`, async () => {
+    okq(await sb.from('conversations').delete().eq('id', ins.id))
+    okq(await sb.from('contacts').update({ ...before, updated_at: nowIso() }).eq('id', c.id))
+    await Promise.all([loadTable('conversations'), loadTable('contacts')])
+  })
   // Move this owner's properties along the pipeline
   const bump = propsFor(c.id).filter(p => (propertyId && meeting ? String(p.id) === String(propertyId) && ['Prospect', 'Contacted'].includes(p.stage) : p.stage === 'Prospect' || (meeting && p.stage === 'Contacted')))
   for (const p of bump) await sb.from('properties').update({ stage: meeting ? 'Meeting' : 'Contacted', stage_updated_at: nowIso(), updated_at: nowIso() }).eq('id', p.id)
@@ -1419,6 +1425,28 @@ function offerInvite(c, { date, time, nextNote, propertyId } = {}) {
     status,
     el('p', { class: 'muted', style: 'font-size:12px', text: 'It opens a ready-to-send invite from your Microsoft account (you’re the organizer) — nothing is sent until you hit Send. Their email is saved to the contact.' })))
 }
+/* ---------- Undo (⌘Z / Ctrl+Z) ----------
+   Every action that changes your data pushes how to reverse it; ⌘Z undoes the most recent one.
+   While typing in a box, ⌘Z keeps its normal text-undo. */
+const UNDO = []
+function pushUndo(label, run) { UNDO.push({ label, run, at: Date.now() }); if (UNDO.length > 30) UNDO.shift() }
+async function undoLast() {
+  const u = UNDO.pop()
+  if (!u) { toast('Nothing to undo'); return }
+  try { await u.run(); toast('Undone — ' + u.label) }
+  catch (x) { toast('Couldn’t undo: ' + (x.message || x)) }
+  KIDX = null; _RM = null
+  render({ soft: true })
+  if (DRAWER.kind) refreshDrawer(true)
+  else if (BCTX.id && document.querySelector('.drawer')) openBuilding(BCTX.id, { back: true })
+  if (S.tab === 'prospects') refreshProspects()
+}
+document.addEventListener('keydown', e => {
+  if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z') return
+  if (e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return // normal text undo while typing
+  e.preventDefault(); undoLast()
+})
+const okq = r => { if (r?.error) throw r.error; return r }
 // Dial reminder shown wherever Cole makes calls
 const pitchTip = () => el('div', { class: 'pitch-tip' }, el('strong', { text: 'On the call: ' }), 'say “a strategic analysis of your building,” not “BOV” or “proposal.”')
 function outcomeBar(c, notesField) {
@@ -2651,6 +2679,7 @@ async function toggleInstitutional(b, btn) {
   const { error } = await sb.from('prospect_buildings').update({ institutional: v, updated_at: nowIso() }).eq('id', b.id)
   if (error) { toast(error.message); if (btn) btn.disabled = false; return }
   b.institutional = v
+  pushUndo(v ? `institutional on ${bTitle(b)}` : `un-marking ${bTitle(b)}`, async () => { okq(await sb.from('prospect_buildings').update({ institutional: !v, updated_at: nowIso() }).eq('id', b.id)); b.institutional = !v })
   toast(v ? `${bTitle(b)} marked institutional — off your calling tabs` : `${bTitle(b)} is back in your calling tabs`)
   refreshProspects()
   if (v && BLOCK.on && BLOCK.cur?.b?.id === b.id) { /* finish this call normally; the block skips it after */ }
@@ -2806,9 +2835,10 @@ function personBlock(r, b, notes) {
       el('span', { class: 'muted', style: 'font-size:12.5px', text: 'Tag:' }),
       PRIS.map(p => el('button', { class: 'chip pri-chip' + (r.priority === p ? ' on' : ''), title: r.priority === p ? 'Remove tag' : `Tag as ${priName(p)}`, onclick: async e => {
         e.currentTarget.disabled = true
-        const v = r.priority === p ? null : p
+        const v = r.priority === p ? null : p, was = r.priority || null
         const { error } = await sb.from('prospects').update({ priority: v, updated_at: nowIso() }).eq('id', r.id)
         if (error) { toast(error.message); return }
+        pushUndo(`${r.owner_name}’s tag`, async () => { okq(await sb.from('prospects').update({ priority: was, updated_at: nowIso() }).eq('id', r.id)); r.priority = was })
         r.priority = v
         await openProspect(r.id); refreshProspects()
         toast(v ? `${r.owner_name} tagged ${priName(v)}` : 'Tag removed')
@@ -2850,12 +2880,21 @@ async function recordAttempt(r, ph, outcome, phoneStatus, note, opts = {}) {
   let status = 'Attempted', next = ymd(addBusinessDays(T, /^Left voicemail/.test(outcome) ? 2 : 1))
   if (!liveLeft.length) { status = phones.every(x => x.status === 'Do not call') ? 'Do not call' : 'Bad data'; next = null }
   else if (attempts >= 6) next = ymd(addBusinessDays(T, 20)) // after 6 tries, cool off ~a month
+  const prevP = { status: r.status, attempts: r.attempts || 0, last_attempt_at: r.last_attempt_at || null, next_attempt_on: r.next_attempt_on || null, callback_time: r.callback_time || null, callback_note: r.callback_note || null }
+  const prevPh = { status: ph.status, attempts: ph.attempts || 0, last_called_at: ph.last_called_at || null }
   const res = await Promise.all([
     sb.from('prospect_phones').update({ status: phoneStatus, attempts: (ph.attempts || 0) + 1, last_called_at: now }).eq('id', ph.id),
-    sb.from('prospect_calls').insert({ prospect_id: r.id, phone_id: ph.id, outcome: `${outcome} (${ph.phone})`, notes: note || null }),
+    sb.from('prospect_calls').insert({ prospect_id: r.id, phone_id: ph.id, outcome: `${outcome} (${ph.phone})`, notes: note || null }).select('id').single(),
     sb.from('prospects').update({ status, attempts, last_attempt_at: now, next_attempt_on: next, callback_time: null, callback_note: null, updated_at: now }).eq('id', r.id),
   ])
   const err = res.find(x => x.error); if (err) { toast(err.error.message); return }
+  const callId = res[1].data?.id
+  pushUndo(`${outcome} on ${ph.phone} (${r.owner_name})`, async () => {
+    if (callId) okq(await sb.from('prospect_calls').delete().eq('id', callId))
+    okq(await sb.from('prospect_phones').update(prevPh).eq('id', ph.id))
+    okq(await sb.from('prospects').update({ ...prevP, updated_at: nowIso() }).eq('id', r.id))
+    if (KPI.calls) KPI.calls = KPI.calls.filter(c => c.id !== callId)
+  })
   const msg = status === 'Bad data' ? 'No live numbers left — moved to the skip-trace list' : status === 'Do not call' ? 'Marked do not call' : `${outcome} logged · back in the queue after owners you haven’t called`
   // In a call block the block decides what to dial next — just reload this building so it sees the number as called
   // Logged from the drawer buttons during a block call → same as the block card: log, then let the block dial the next number
@@ -2906,7 +2945,12 @@ async function resetPhone(r, ph) {
 }
 async function setProspectStatus(r, status, outcome) {
   const now = nowIso()
-  await sb.from('prospect_calls').insert({ prospect_id: r.id, outcome })
+  const prevP = { status: r.status, next_attempt_on: r.next_attempt_on || null, last_attempt_at: r.last_attempt_at || null }
+  const { data: ins } = await sb.from('prospect_calls').insert({ prospect_id: r.id, outcome }).select('id').single()
+  pushUndo(`${status} for ${r.owner_name}`, async () => {
+    if (ins?.id) okq(await sb.from('prospect_calls').delete().eq('id', ins.id))
+    okq(await sb.from('prospects').update({ ...prevP, updated_at: nowIso() }).eq('id', r.id))
+  })
   const { error } = await sb.from('prospects').update({ status, next_attempt_on: null, last_attempt_at: now, updated_at: now }).eq('id', r.id)
   if (error) { toast(error.message); return }
   // Co-owners on this building still to call? Stay on the building; otherwise move on
@@ -3844,7 +3888,9 @@ async function toggleSecond(v, btn) {
   const tags = (v.tags || []).includes(SECOND) ? (v.tags || []).filter(t => t !== SECOND) : [...(v.tags || []), SECOND]
   const { error } = await sb.from('conversations').update({ tags }).eq('id', v.id)
   if (error) { toast(error.message); if (btn) btn.disabled = false; return }
+  const prevTags = v.tags || []
   v.tags = tags; _RM = null; KIDX = null
+  pushUndo('2nd meeting tag', async () => { okq(await sb.from('conversations').update({ tags: prevTags }).eq('id', v.id)); v.tags = prevTags })
   toast(tags.includes(SECOND) ? 'Tagged as a 2nd meeting' : '2nd meeting tag removed')
   render({ soft: true }); if (DRAWER.kind) refreshDrawer(true)
 }
@@ -4661,4 +4707,4 @@ function importView() {
 boot()
 
 // Dev-only hook for testing Call Mode without signing in (removed from production builds)
-if (import.meta.env.DEV) window.__cm = { openListen, paintReview, LISTEN, S, BT, bestTimesSection, render, openContact, KPI, buildingDetail, showDrawer, BCTX, CAP, BLOCK, paintBlockBar, blockOutcome, bAddrLink, plPaint, PL, showProspectTalking, openListen, toggleInstitutional, P, offerInvite }
+if (import.meta.env.DEV) window.__cm = { openListen, paintReview, LISTEN, S, BT, bestTimesSection, render, openContact, KPI, buildingDetail, showDrawer, BCTX, CAP, BLOCK, paintBlockBar, blockOutcome, bAddrLink, plPaint, PL, showProspectTalking, openListen, toggleInstitutional, P, offerInvite, pushUndo, UNDO }
