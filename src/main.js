@@ -2339,7 +2339,7 @@ async function loadProspects() {
     if (P.status !== 'converted' && P.status !== 'inst' && P.status !== 'all') q = q.eq('on_contact', false)
     // Institutional owners (REITs, health systems, funds…) you've flagged stay off every calling tab
     if (P.status === 'inst') q = q.eq('institutional', true); else if (P.status !== 'all') q = q.eq('institutional', false)
-    if (P.status === 'tocall') q = q.gt('callable', 0).lte('next_due', T0)
+    if (P.status === 'tocall') q = q.gt('callable', 0).or(`next_due.is.null,next_due.lte.${T0}`) // never-called owners + anyone due today
     else if (P.status === 'never') q = q.gt('callable', 0).eq('attempts', 0)
     else if (P.status === 'ownervm') q = q.eq('has_owner_vm', true)
     else if (P.status === 'later') q = q.gt('callable', 0).gt('next_due', T0)
@@ -2352,8 +2352,9 @@ async function loadProspects() {
     else if (P.status === 'bad') q = q.eq('callable', 0).eq('all_bad', true)
   }
   // Owners with numbers to dial first; buildings with no live numbers sink to the bottom
-  // Follow-ups he scheduled first, then owners never called, then no-answer retries (fewest tries first)
-  if (P.status === 'tocall') q = q.order('no_live').order('callback_on', { ascending: true, nullsFirst: false }).order('attempts').order('next_due').order('best_rank').order('address')
+  // Work through the whole list first: every building never called comes before any callback or retry;
+  // after that, follow-ups he scheduled, then no-answer retries (fewest tries first)
+  if (P.status === 'tocall') q = q.order('no_live').order('called_before').order('callback_on', { ascending: true, nullsFirst: false }).order('attempts').order('next_due').order('best_rank').order('address')
   else if (P.status === 'later' || P.status === 'ownervm') q = q.order('no_live').order('next_due').order('address')
   else if (P.status === 'never') q = q.order('no_live').order('best_rank').order('address')
   else if (P.status === 'today') q = q.order('last_attempt_at', { ascending: false })
