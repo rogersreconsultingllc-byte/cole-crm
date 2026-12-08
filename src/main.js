@@ -1362,6 +1362,62 @@ async function logCall(c, { note, talked, priority, next, nextTime, nextNote, me
   const bump = propsFor(c.id).filter(p => (propertyId && meeting ? String(p.id) === String(propertyId) && ['Prospect', 'Contacted'].includes(p.stage) : p.stage === 'Prospect' || (meeting && p.stage === 'Contacted')))
   for (const p of bump) await sb.from('properties').update({ stage: meeting ? 'Meeting' : 'Contacted', stage_updated_at: nowIso(), updated_at: nowIso() }).eq('id', p.id)
   await Promise.all([loadTable('conversations'), loadTable('contacts'), loadTable('contact_phones'), bump.length ? loadTable('properties') : null])
+  // Just booked (or moved) a meeting → offer the Teams / Outlook invite for them, Anthony and Cole
+  if (meeting && next && /^meeting (set|rescheduled)/i.test(note || '') && next >= ymd(today())) setTimeout(() => offerInvite(contactById(c.id) || c, { date: next, time: nextTime, nextNote, propertyId }), 700)
+}
+/* ---------- Meeting invites (Microsoft Teams / Outlook) ----------
+   After a meeting is set, one click opens a ready-to-send invite in Teams (or Outlook for in-person) with the owner and Anthony on it. */
+const ANTHONY = { name: 'Anthony Giordano', email: 'anthony.giordano@marcusmillichap.com' }
+function meetingWhere(nextNote) { const m = String(nextNote || '').split(' — '); return m.length > 1 ? m.slice(1).join(' — ').trim() : '' }
+function inviteTimes(date, time, mins) {
+  const start = new Date(`${date}T${time || '10:00'}:00`), end = new Date(start.getTime() + mins * 60000)
+  return { start, end }
+}
+function teamsInviteUrl({ subject, start, end, attendees, body }) {
+  const q = new URLSearchParams({ subject, startTime: start.toISOString(), endTime: end.toISOString(), content: body })
+  if (attendees.length) q.set('attendees', attendees.join(','))
+  return 'https://teams.microsoft.com/l/meeting/new?' + q.toString().replace(/\+/g, '%20')
+}
+function outlookInviteUrl({ subject, start, end, attendees, body, location }) {
+  const q = new URLSearchParams({ path: '/calendar/action/compose', rru: 'addevent', subject, startdt: start.toISOString(), enddt: end.toISOString(), body, location: location || '' })
+  if (attendees.length) q.set('to', attendees.join(','))
+  return 'https://outlook.office.com/calendar/0/deeplink/compose?' + q.toString().replace(/\+/g, '%20')
+}
+function offerInvite(c, { date, time, nextNote, propertyId } = {}) {
+  if (!c) return
+  date = date || c.next_follow_up; time = time || c.next_time; nextNote = nextNote || c.next_note
+  const p = (propertyId && propsFor(c.id).find(x => String(x.id) === String(propertyId))) || primaryProp(c)
+  const where = meetingWhere(nextNote)
+  const virtual = !where || /teams|zoom|virtual|online|video|phone/i.test(where)
+  const email = el('input', { type: 'email', value: c.email || '', placeholder: 'their email (needed for the invite)' })
+  const withAnthony = el('input', { type: 'checkbox', checked: true })
+  const mins = el('select', null, [30, 45, 60].map(m => el('option', { value: m, text: m + ' min', selected: m === (virtual ? 30 : 60) })))
+  const kind = el('select', null, el('option', { value: 'teams', text: 'Teams meeting (video link)', selected: virtual }), el('option', { value: 'outlook', text: 'In person (Outlook calendar invite)', selected: !virtual }))
+  const loc = el('input', { value: virtual ? '' : where, placeholder: 'Location' })
+  const status = el('div', { class: 'muted', style: 'font-size:12.5px' })
+  const subject = `${c.name} / Cole Rogers — Marcus & Millichap${p?.address ? ' · ' + p.address : ''}`
+  const body = `Hi ${String(c.name).split(/[ &]/)[0]},\n\nLooking forward to connecting${p?.address ? ' about ' + p.address + (p.city ? ', ' + p.city : '') : ''}. I'll walk you through a strategic analysis of the building and where the market is today.\n\nCole Rogers & Anthony Giordano\nMarcus & Millichap\n(813) 387-4703`
+  const go = async () => {
+    const em = email.value.trim()
+    if (em && em !== (c.email || '')) { const { error } = await sb.from('contacts').update({ email: em, updated_at: nowIso() }).eq('id', c.id); if (!error) { c.email = em; loadTable('contacts') } }
+    const attendees = [em, withAnthony.checked ? ANTHONY.email : null].filter(Boolean)
+    const { start, end } = inviteTimes(date, time, +mins.value)
+    const url = kind.value === 'teams' ? teamsInviteUrl({ subject, start, end, attendees, body }) : outlookInviteUrl({ subject, start, end, attendees, body, location: loc.value.trim() })
+    window.open(url, '_blank', 'noopener')
+    status.textContent = kind.value === 'teams' ? 'Opened in Teams — check the details and hit Send.' : 'Opened in Outlook — check the details and hit Send.'
+    sb.from('conversations').insert({ contact_id: c.id, talked_on: ymd(today()), notes: `Note: ${kind.value === 'teams' ? 'Teams' : 'Outlook'} invite opened for ${fmt(date, { weekday: 'short', month: 'short', day: 'numeric' })}${time ? ' ' + fmtTime(time) : ''} — to ${attendees.join(', ') || 'no one yet'}` }).then(() => loadTable('conversations'))
+  }
+  DRAWER.kind = null
+  showDrawer(el('div', { class: 'stack' },
+    el('h2', { text: 'Send the meeting invite' }),
+    el('p', { class: 'muted', text: `${c.name} · ${fmt(date, { weekday: 'long', month: 'long', day: 'numeric' })}${time ? ' at ' + fmtTime(time) : ' (no time set — pick one in the invite)'}${where ? ' · ' + where : ''}` }),
+    el('label', { class: 'f' }, 'Invite type', kind),
+    el('label', { class: 'f' }, `${c.name}’s email`, email),
+    el('label', { class: 'cap-pf', style: 'padding:0' }, withAnthony, el('span', { text: `Invite ${ANTHONY.name} (${ANTHONY.email})` })),
+    el('div', { class: 'row2' }, el('label', { class: 'f' }, 'Length', mins), el('label', { class: 'f' }, 'Location (in person)', loc)),
+    el('div', { class: 'actions' }, el('button', { class: 'btn primary', onclick: go }, 'Open invite'), el('button', { class: 'btn ghost', onclick: closeDrawer }, 'Not now')),
+    status,
+    el('p', { class: 'muted', style: 'font-size:12px', text: 'It opens a ready-to-send invite from your Microsoft account (you’re the organizer) — nothing is sent until you hit Send. Their email is saved to the contact.' })))
 }
 // Dial reminder shown wherever Cole makes calls
 const pitchTip = () => el('div', { class: 'pitch-tip' }, el('strong', { text: 'On the call: ' }), 'say “a strategic analysis of your building,” not “BOV” or “proposal.”')
@@ -1710,6 +1766,7 @@ function contactDetail(c) {
         v.transcript ? el('details', { class: 'transcript' }, el('summary', { text: 'What you said' }), el('div', { text: v.transcript })) : null)))
       : el('p', { class: 'muted', text: 'No conversations logged yet.' }),
     el('div', { class: 'actions', style: 'margin-top:20px' }, el('button', { class: 'btn', onclick: () => openContactForm(c) }, 'Edit contact'),
+      /^meeting/i.test(c.next_note || '') && c.next_follow_up >= ymd(today()) ? el('button', { class: 'btn primary', onclick: () => offerInvite(c) }, 'Send meeting invite (Teams)') : null,
       el('button', { class: 'btn danger', style: 'margin-left:auto', onclick: e => deleteContact(c, e.currentTarget) }, 'Delete contact')))
 }
 
@@ -4604,4 +4661,4 @@ function importView() {
 boot()
 
 // Dev-only hook for testing Call Mode without signing in (removed from production builds)
-if (import.meta.env.DEV) window.__cm = { openListen, paintReview, LISTEN, S, BT, bestTimesSection, render, openContact, KPI, buildingDetail, showDrawer, BCTX, CAP, BLOCK, paintBlockBar, blockOutcome, bAddrLink, plPaint, PL, showProspectTalking, openListen, toggleInstitutional, P }
+if (import.meta.env.DEV) window.__cm = { openListen, paintReview, LISTEN, S, BT, bestTimesSection, render, openContact, KPI, buildingDetail, showDrawer, BCTX, CAP, BLOCK, paintBlockBar, blockOutcome, bAddrLink, plPaint, PL, showProspectTalking, openListen, toggleInstitutional, P, offerInvite }
