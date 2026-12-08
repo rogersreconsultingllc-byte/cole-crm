@@ -1231,3 +1231,23 @@ body:has(.drawer) .tpanel { right: calc(min(560px, 100%) + 16px); }
 .side-nav span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .side-nav button { gap: 10px; padding-left: 10px; padding-right: 8px; }
 .side-nav button span { font-size: 13.5px; }
+
+/* Compact sidebar: every tab visible on a laptop screen */
+.side { padding: 18px 12px 12px; }
+.side .logo { font-size: 22px; }
+.side-sub { padding: 0 12px 10px; font-size: 9.5px; }
+.side-nav { gap: 1px; }
+.side-nav button { padding: 5px 10px; border-radius: 11px; gap: 9px; }
+.side-nav button span { font-size: 13px; }
+.side-nav .ico { width: 16px; height: 16px; }
+.side-nav .count { font-size: 10px; padding: 0 7px; }
+.side-foot { gap: 5px; padding: 8px 4px 0; }
+.side-foot > .side-row, .side-foot > .signout { display: none; }
+.side-foot.open > .side-row, .side-foot.open > .signout { display: flex; }
+.side-foot.open > .signout { justify-content: center; }
+.side-settings { display: flex; justify-content: space-between; align-items: center; width: 100%; background: none; border: 0; color: var(--muted); font: inherit; font-size: 12px; letter-spacing: .08em; padding: 4px 6px; cursor: pointer; border-radius: 8px; }
+.side-settings:hover { color: var(--ink); background: rgba(255,255,255,.05); }
+.side-foot .side-row { font-size: 11.5px; }
+.side-foot .btn.small { padding: 4px 10px; font-size: 10px; }
+@media (max-height: 860px) { .side-nav button { padding: 4px 10px; } }
+@media (max-height: 640px) { .side-nav button { padding: 2px 10px; } .side .logo { font-size: 19px; } .side-sub { display: none; } }

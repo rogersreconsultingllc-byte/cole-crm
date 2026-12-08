@@ -456,6 +456,7 @@ function render({ soft } = {}) {
   } }, callWith() === 'webex' ? 'Webex' : 'Phone')
   const cmBtn = () => el('button', { class: 'btn small ghost callwith' + (callModeOn() ? ' on' : ''), title: 'Choose whether clicking a number opens Call Mode', onclick: toggleCallMode }, callModeOn() ? 'On' : 'Off')
   const installBtn = () => INSTALL.prompt ? el('button', { class: 'btn small ghost', title: 'Install Cole CRM as a desktop app', onclick: installApp }, 'Install app') : null
+  const sideSettingsOpen = () => { try { return localStorage.getItem('sideSettings') === '1' } catch { return false } }
   let top
   if (sideL) {
     const compact = L === 'compact'
@@ -474,7 +475,9 @@ function render({ soft } = {}) {
         ? el('div', { class: 'side-foot' },
           el('button', { class: 'btn small ghost', title: 'Background & layout', onclick: openLook }, '◐'),
           el('button', { class: 'btn small ghost', title: 'Sign out', onclick: () => sb.auth.signOut() }, '⏻'))
-        : el('div', { class: 'side-foot' },
+        : el('div', { class: 'side-foot' + (sideSettingsOpen() ? ' open' : '') },
+          // Settings fold away so every tab fits; tap Settings to show them
+          el('button', { class: 'side-settings', onclick: () => { try { localStorage.setItem('sideSettings', sideSettingsOpen() ? '0' : '1') } catch { } ; render({ soft: true }) } }, el('span', { text: '⚙ Settings' }), el('i', { text: sideSettingsOpen() ? '▾' : '▸' })),
           el('div', { class: 'side-row' }, el('span', { class: 'muted', text: 'Calls open in' }), callBtn()),
         el('div', { class: 'side-row' }, el('span', { class: 'muted', text: 'Call Mode' }), cmBtn()),
         el('div', { class: 'side-row' }, el('span', { class: 'muted', text: 'Voice check' }), el('button', { class: 'btn small ghost callwith' + (voiceLevel() ? ' on' : ''), title: 'Teach the CRM how loud your voice is so it ignores other people', onclick: openVoiceCheck }, voiceLevel() ? 'Set' : 'Run')),
