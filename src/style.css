@@ -1221,4 +1221,6 @@ body:has(.drawer) .tpanel { right: calc(min(560px, 100%) + 16px); }
 .inst-btn { font-size: 11.5px; padding: 4px 10px; white-space: nowrap; }
 .inst-btn.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
 /* Fit every sidebar tab on laptop screens */
-@media (max-height: 860px) { .side-nav button { padding: 5px 12px; } .side-nav { gap: 0; } .side-foot .side-row { padding-top: 2px; padding-bottom: 2px; } }
+@media (max-height: 860px) { .side-nav button { padding: 4px 12px; font-size: 14px; } .side-nav { gap: 0; } .side-foot .side-row { padding-top: 2px; padding-bottom: 2px; } }
+.second-btn { margin-top: 6px; font-size: 11.5px; padding: 3px 10px; }
+.second-btn.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }

@@ -384,7 +384,7 @@ window.addEventListener('appinstalled', () => { INSTALL.prompt = null; toast('Co
 async function installApp() { const p = INSTALL.prompt; if (!p) return; p.prompt(); try { await p.userChoice } catch { } INSTALL.prompt = null; render({ soft: true }) }
 
 /* ---------- Shell ---------- */
-const TABS = [['today', 'Today'], ['contacts', 'Contacts'], ['prospects', 'Prospects'], ['pipeline', 'Pipeline'], ['map', 'Map'], ['calendar', 'Calendar'], ['buyers', 'Buyers'], ['meetings', 'Meetings'], ['notes', 'Notes'], ['holiday', 'Holiday notes'], ['kpis', 'KPIs'], ['caps', 'Cap Rates'], ['import', 'Import list']]
+const TABS = [['today', 'Today'], ['contacts', 'Contacts'], ['prospects', 'Prospects'], ['pipeline', 'Pipeline'], ['map', 'Map'], ['calendar', 'Calendar'], ['buyers', 'Buyers'], ['meetings', 'Meetings'], ['second', '2nd meetings'], ['notes', 'Notes'], ['holiday', 'Holiday notes'], ['kpis', 'KPIs'], ['caps', 'Cap Rates'], ['import', 'Import list']]
 function dueCount() { const T = ymd(today()); return S.contacts.filter(c => c.next_follow_up && c.next_follow_up <= T).length }
 
 // Layout: 'side' (sidebar, default), 'compact' (icon-only sidebar) or 'classic' (original top tabs) — picked in the Look panel
@@ -427,6 +427,7 @@ const ICONS = {
   notes: '<path d="M6 3.5h9l4 4v13H6z"/><path d="M15 3.5v4h4M9 12h7M9 15.5h7"/>',
   holiday: '<rect x="3.5" y="9" width="17" height="11.5" rx="1.5"/><path d="M12 9v11.5M3.5 13h17M12 9c-1.5-3.5-5.5-4-5.5-1.5S10 9 12 9zm0 0c1.5-3.5 5.5-4 5.5-1.5S14 9 12 9z"/>',
   kpis: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  second: '<path d="M8 3v3M16 3v3M4 8h16"/><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M10 13.5a2 2 0 1 1 3.2 1.6L10 18h4"/>',
   import: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V17"/>',
   caps: '<path d="M19 5L5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>',
 }
@@ -498,7 +499,7 @@ function render({ soft } = {}) {
   return finishRender({ soft, app, top, main, wrap: null })
 }
 function finishRender({ soft, app, top, main, wrap }) {
-  const view = { today: todayView, contacts: contactsView, prospects: prospectsView, pipeline: pipelineView, calendar: calendarView, map: mapView, buyers: buyersView, meetings: meetingsView, notes: notesView, holiday: holidayView, kpis: kpiView, caps: capView, import: importView }[S.tab] || todayView
+  const view = { today: todayView, contacts: contactsView, prospects: prospectsView, pipeline: pipelineView, calendar: calendarView, map: mapView, buyers: buyersView, meetings: meetingsView, notes: notesView, holiday: holidayView, kpis: kpiView, caps: capView, import: importView, second: secondView }[S.tab] || todayView
   const active = document.activeElement
   const focused = soft && active && active.dataset && active.dataset.keep
   const caret = focused ? active.selectionStart : null
@@ -1705,6 +1706,7 @@ function contactDetail(c) {
     hist.length ? el('ul', { class: 'timeline' }, hist.map(v => el('li', { class: isNote(v.notes) ? 'note' : null }, el('div', { class: 'date' }, fmt(v.talked_on, LONG), isNote(v.notes) ? el('span', { class: 'notetag', text: 'Note' }) : null, v.property_id && propLabel(v.property_id) ? el('span', { class: 'notetag', text: '🏢 ' + propLabel(v.property_id) }) : null,
         v.spoke_with && v.spoke_with.trim().toLowerCase() !== String(c.name).trim().toLowerCase() ? el('span', { class: 'notetag who', title: v.phone || '', text: '📞 ' + v.spoke_with }) : null), el('div', { class: 'txt', text: isNote(v.notes) ? noteBody(v.notes) : v.notes }),
         v.tags && v.tags.length ? el('div', { class: 'convtags' }, v.tags.map(t => el('span', { class: 'ctag', text: t }))) : null,
+        ['mheld', 'mset'].includes(convKind(v.notes)) ? el('button', { class: 'btn small ghost second-btn' + ((v.tags || []).includes(SECOND) ? ' on' : ''), title: 'Count this meeting as a 2nd meeting', onclick: e => toggleSecond(v, e.currentTarget) }, (v.tags || []).includes(SECOND) ? '2nd meeting ✓' : 'Tag as 2nd meeting') : null,
         v.transcript ? el('details', { class: 'transcript' }, el('summary', { text: 'What you said' }), el('div', { text: v.transcript })) : null)))
       : el('p', { class: 'muted', text: 'No conversations logged yet.' }),
     el('div', { class: 'actions', style: 'margin-top:20px' }, el('button', { class: 'btn', onclick: () => openContactForm(c) }, 'Edit contact'),
@@ -3780,8 +3782,17 @@ function openMeetingList(kind, days, title) {
 // Follow-up meetings: anything set or held with someone you've already met with once
 const ordinal = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th')
 let _RM = null
+async function toggleSecond(v, btn) {
+  if (btn) btn.disabled = true
+  const tags = (v.tags || []).includes(SECOND) ? (v.tags || []).filter(t => t !== SECOND) : [...(v.tags || []), SECOND]
+  const { error } = await sb.from('conversations').update({ tags }).eq('id', v.id)
+  if (error) { toast(error.message); if (btn) btn.disabled = false; return }
+  v.tags = tags; _RM = null; KIDX = null
+  toast(tags.includes(SECOND) ? 'Tagged as a 2nd meeting' : '2nd meeting tag removed')
+  render({ soft: true }); if (DRAWER.kind) refreshDrawer(true)
+}
 function repeatMeetings() {
-  const rmKey = `${S.convos.length}|${S.convos[S.convos.length - 1]?.id || 0}`
+  const rmKey = `${S.convos.length}|${S.convos[S.convos.length - 1]?.id || 0}|${S.convos.filter(v => (v.tags || []).includes(SECOND)).length}`
   if (_RM && _RM.key === rmKey) return _RM.out
   const reps = meetingRepeats(), by = new Map(), out = []
   for (const v of S.convos) { const k = convKind(v.notes); if ((k === 'mheld' || k === 'mset') && !reps.has(v.id)) (by.get(v.contact_id) || by.set(v.contact_id, []).get(v.contact_id)).push([v, k]) }
@@ -3792,8 +3803,30 @@ function repeatMeetings() {
       else if (held >= 1) out.push({ v, label: `${ordinal(held + 1)} meeting set` })
     }
   }
+  // Meetings you tagged "2nd meeting" yourself always count, even if the CRM wouldn't have spotted them
+  const have = new Set(out.map(r => r.v.id))
+  for (const v of S.convos) if ((v.tags || []).includes(SECOND) && !have.has(v.id) && !reps.has(v.id)) { const k = convKind(v.notes); if (k === 'mheld' || k === 'mset') out.push({ v, label: k === 'mheld' ? '2nd meeting held' : '2nd meeting set' }) }
   out.sort((a, b) => String(b.v.talked_on).localeCompare(String(a.v.talked_on)) || b.v.id - a.v.id)
   _RM = { key: rmKey, out }; return out
+}
+// 2nd meetings tab: every 2nd (or later) meeting — tagged by you or spotted automatically — plus who's lined up for one
+function secondView() {
+  const rows = repeatMeetings()
+  const T = ymd(today())
+  const upcoming = S.contacts.filter(c => c.next_follow_up && c.next_follow_up >= T && /^meeting \(2nd\)/i.test(c.next_note || '')).sort(byWhen)
+  const yr = String(today().getFullYear())
+  const thisYear = rows.filter(r => String(r.v.talked_on).startsWith(yr)).length
+  return el('div', null,
+    el('div', { class: 'head' },
+      el('div', null, el('h1', { text: '2nd meetings' }), el('p', { class: 'muted', text: `${rows.length} total · ${thisYear} in ${yr}${upcoming.length ? ` · ${upcoming.length} coming up` : ''}` })),
+      el('div', { class: 'actions' }, el('button', { class: 'btn primary', onclick: () => openMeetingForm({ second: true }) }, '+ Log 2nd meeting'))),
+    upcoming.length ? el('div', null, el('div', { class: 'section-title', text: 'Coming up' }),
+      el('div', { class: 'card' }, el('ul', { class: 'list' }, upcoming.map(c => el('li', { class: 'item', onclick: () => openContact(c.id) },
+        el('div', { class: 'who' }, el('div', { class: 'name', text: c.name }), el('div', { class: 'sub', text: `${fmt(c.next_follow_up, { weekday: 'short', month: 'short', day: 'numeric' })}${c.next_time ? ' · ' + fmtTime(c.next_time) : ''} · ${c.next_note}` })), el('span', { class: 'muted', text: 'Open ›' })))))) : null,
+    el('div', { class: 'section-title', text: 'Delivered & set' }),
+    rows.length ? el('div', { class: 'stack' }, rows.map(r => meetingCard(r.v, { kindLabel: r.label })))
+      : el('div', { class: 'card empty', text: 'No 2nd meetings yet. Log one with “+ Log 2nd meeting”, or open a contact and tap “Tag as 2nd meeting” on a meeting in their history.' }),
+    el('p', { class: 'muted', style: 'font-size:12.5px;margin-top:12px', text: 'Counted in KPIs as “2nd meetings”. A meeting counts if you tag it, or automatically when it’s another meeting with someone you’ve already met.' }))
 }
 function meetingsView() {
   const T = ymd(today())
@@ -3818,7 +3851,9 @@ function meetingsView() {
       ? el('div', { class: 'stack', style: 'margin-top:10px' }, second.length ? second.map(r => meetingCard(r.v, { kindLabel: r.label })) : el('div', { class: 'card empty', text: 'No 2nd meetings yet — they show up here when you set or hold another meeting with someone you’ve already met.' }))
       : el('div', { class: 'stack', style: 'margin-top:10px' }, list.length ? list.map(v => meetingCard(v)) : el('div', { class: 'card empty', text: 'Nothing logged yet — tap “+ Log meeting”.' })))
 }
-function openMeetingForm({ contactId } = {}) {
+const SECOND = '2nd meeting'
+const hasHeld = id => S.convos.some(v => v.contact_id === id && convKind(v.notes) === 'mheld')
+function openMeetingForm({ contactId, second } = {}) {
   const T = today()
   const who = contactSelect(contactId || '')
   who.firstChild.textContent = '— Pick who you met with —'
@@ -3848,6 +3883,9 @@ function openMeetingForm({ contactId } = {}) {
     nextBox.classList.toggle('hidden', isSet)
   }
   const err = el('div', { class: 'err' })
+  // 2nd meeting: ticked automatically when you've already met this person; you can always tick/untick it
+  const secondBox = el('input', { type: 'checkbox', checked: !!second || (contactId ? hasHeld(contactId) : false) })
+  who.addEventListener('change', () => { if (!second) secondBox.checked = hasHeld(who.value) })
   const save = el('button', { class: 'btn primary', type: 'submit' }, 'Save meeting')
   const form = el('form', { class: 'stack', onsubmit: async e => {
     e.preventDefault()
@@ -3862,16 +3900,17 @@ function openMeetingForm({ contactId } = {}) {
     try {
       if (isSet) {
         const when = `${fmt(date.value, { weekday: 'short', month: 'short', day: 'numeric' })}${t}${place}`
-        await logCall(c, { note: 'Meeting set for ' + when + body, talked: ymd(T), priority: pri.value || c.priority || 'C', next: date.value, nextTime: time.value || null, nextNote: 'MEETING ' + when, meeting: true, propertyId: about.value || null })
+        await logCall(c, { note: 'Meeting set for ' + when + body, talked: ymd(T), priority: pri.value || c.priority || 'C', next: date.value, nextTime: time.value || null, nextNote: (secondBox.checked ? 'MEETING (2nd) ' : 'MEETING ') + when, meeting: true, propertyId: about.value || null, tags: secondBox.checked ? [SECOND] : undefined })
       } else {
-        await logCall(c, { note: 'Meeting held' + place + body, talked: date.value, priority: pri.value || c.priority || 'C', next: nextDate.value || null, nextTime: nextTime.value || null, nextNote: nextStep.value.trim() || 'Follow up from meeting ' + fmt(date.value), meeting: true, propertyId: about.value || null })
+        await logCall(c, { note: 'Meeting held' + place + body, talked: date.value, priority: pri.value || c.priority || 'C', next: nextDate.value || null, nextTime: nextTime.value || null, nextNote: nextStep.value.trim() || 'Follow up from meeting ' + fmt(date.value), meeting: true, propertyId: about.value || null, tags: secondBox.checked ? [SECOND] : undefined })
       }
-      toast(isSet ? 'Meeting set' : 'Meeting logged'); closeDrawer(); render({ soft: true })
+      toast((secondBox.checked ? '2nd meeting ' : 'Meeting ') + (isSet ? 'set' : 'logged')); _RM = null; closeDrawer(); render({ soft: true })
     } catch (x) { err.textContent = 'Couldn’t save: ' + (x.message || x); save.disabled = false }
   } },
-    el('h2', { text: 'Log a meeting' }),
+    el('h2', { text: second ? 'Log a 2nd meeting' : 'Log a meeting' }),
     el('label', { class: 'f' }, 'Who', who),
     el('label', { class: 'f' }, 'Type', kind),
+    el('label', { class: 'cap-pf', style: 'padding:0' }, secondBox, el('span', { text: 'This is a 2nd meeting (counts in your 2nd meetings KPI)' })),
     el('div', { class: 'row2' }, el('label', { class: 'f' }, dateLbl, date), el('label', { class: 'f' }, 'Time (optional)', time)),
     el('label', { class: 'f' }, 'Where', where),
     aboutWrap,
