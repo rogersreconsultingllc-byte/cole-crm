@@ -4250,10 +4250,23 @@ function phonesSection(c) {
         smsHref(ph.phone) && !dead ? el('a', { class: 'btn small ghost', href: smsHref(ph.phone) }, 'Text') : null,
         status,
         el('button', { class: 'btn small ghost', onclick: () => openForm(ph) }, 'Edit'),
-        !ph.is_primary && !dead ? el('button', { class: 'btn small ghost', title: 'Use this as the card’s main number (calendar events, call lists)', onclick: async () => {
-          const { error } = await sb.from('contacts').update({ phone: ph.phone, updated_at: nowIso() }).eq('id', c.id)
-          if (error) toast(error.message); else { toast(`${ph.phone} is now the main number`); reloadPhones() }
-        } }, 'Make main') : null,
+        !ph.is_primary && !dead ? el('button', { class: 'btn small ghost', title: other ? `Make ${ph.person_name} the main person on this card (name, main number, calendar events)` : 'Use this as the card’s main number (calendar events, call lists)', onclick: async () => {
+          // A co-owner's number → they become the main person on the card; the old main person stays on as a co-owner
+          const was = { name: c.name, phone: c.phone || null }
+          const patch = { phone: ph.phone, updated_at: nowIso() }
+          if (other && ph.person_name) patch.name = ph.person_name
+          const { error } = await sb.from('contacts').update(patch).eq('id', c.id)
+          if (error) { toast(error.message); return }
+          if (patch.name) {
+            // Keep the previous main person's numbers labelled with their name
+            for (const x of phonesFor(c.id)) if (!x.person_name && x.id !== ph.id) await sb.from('contact_phones').update({ person_name: was.name, role: x.role || 'Co-owner' }).eq('id', x.id)
+            await sb.from('contact_phones').update({ role: 'Owner' }).eq('id', ph.id)
+            await sb.from('conversations').insert({ contact_id: c.id, talked_on: ymd(today()), notes: `Note: main contact changed from ${was.name} to ${ph.person_name}` })
+            loadTable('conversations')
+          }
+          pushUndo(patch.name ? `making ${ph.person_name} the main contact` : 'main number change', async () => { okq(await sb.from('contacts').update({ ...was, updated_at: nowIso() }).eq('id', c.id)); await loadTable('contacts') })
+          toast(patch.name ? `${ph.person_name} is now the main person on this card` : `${ph.phone} is now the main number`); reloadPhones()
+        } }, other && ph.person_name ? `Make ${ph.person_name.split(' ')[0]} main` : 'Make main') : null,
         el('button', { class: 'btn small ghost danger-text', onclick: e => removePhone(c, ph, e.currentTarget) }, 'Remove')))
   }
   return el('div', { class: 'cphones' },
