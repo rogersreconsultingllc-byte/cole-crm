@@ -384,7 +384,7 @@ window.addEventListener('appinstalled', () => { INSTALL.prompt = null; toast('Co
 async function installApp() { const p = INSTALL.prompt; if (!p) return; p.prompt(); try { await p.userChoice } catch { } INSTALL.prompt = null; render({ soft: true }) }
 
 /* ---------- Shell ---------- */
-const TABS = [['today', 'Today'], ['contacts', 'Contacts'], ['prospects', 'Prospects'], ['pipeline', 'Pipeline'], ['map', 'Map'], ['calendar', 'Calendar'], ['buyers', 'Buyers'], ['meetings', 'Meetings'], ['second', '2nd meetings'], ['notes', 'Notes'], ['holiday', 'Holiday notes'], ['kpis', 'KPIs'], ['caps', 'Cap Rates'], ['import', 'Import list']]
+const TABS = [['today', 'Today'], ['contacts', 'Contacts'], ['prospects', 'Prospects'], ['pipeline', 'Pipeline'], ['map', 'Map'], ['calendar', 'Calendar'], ['buyers', 'Buyers'], ['meetings', 'Meetings'], ['second', '2nd meetings / Proposals'], ['notes', 'Notes'], ['holiday', 'Holiday notes'], ['kpis', 'KPIs'], ['caps', 'Cap Rates'], ['import', 'Import list']]
 function dueCount() { const T = ymd(today()); return S.contacts.filter(c => c.next_follow_up && c.next_follow_up <= T).length }
 
 // Layout: 'side' (sidebar, default), 'compact' (icon-only sidebar) or 'classic' (original top tabs) — picked in the Look panel
@@ -3915,21 +3915,73 @@ function repeatMeetings() {
 // 2nd meetings tab: every 2nd (or later) meeting — tagged by you or spotted automatically — plus who's lined up for one
 function secondView() {
   const rows = repeatMeetings()
-  const T = ymd(today())
+  const T = ymd(today()), yr = String(today().getFullYear())
   const upcoming = S.contacts.filter(c => c.next_follow_up && c.next_follow_up >= T && /^meeting \(2nd\)/i.test(c.next_note || '')).sort(byWhen)
-  const yr = String(today().getFullYear())
-  const thisYear = rows.filter(r => String(r.v.talked_on).startsWith(yr)).length
-  return el('div', null,
-    el('div', { class: 'head' },
-      el('div', null, el('h1', { text: '2nd meetings' }), el('p', { class: 'muted', text: `${rows.length} total · ${thisYear} in ${yr}${upcoming.length ? ` · ${upcoming.length} coming up` : ''}` })),
-      el('div', { class: 'actions' }, el('button', { class: 'btn primary', onclick: () => openMeetingForm({ second: true }) }, '+ Log 2nd meeting'))),
+  const props = S.convos.filter(v => convKind(v.notes) === 'bov').sort((a, b) => String(b.talked_on).localeCompare(String(a.talked_on)) || b.id - a.id)
+  const sec = S.secTab || 'second', setSec = t => { S.secTab = t; render({ soft: true }) }
+  const n2y = rows.filter(r => String(r.v.talked_on).startsWith(yr)).length, npy = props.filter(v => String(v.talked_on).startsWith(yr)).length
+  const secondPart = () => el('div', null,
     upcoming.length ? el('div', null, el('div', { class: 'section-title', text: 'Coming up' }),
       el('div', { class: 'card' }, el('ul', { class: 'list' }, upcoming.map(c => el('li', { class: 'item', onclick: () => openContact(c.id) },
         el('div', { class: 'who' }, el('div', { class: 'name', text: c.name }), el('div', { class: 'sub', text: `${fmt(c.next_follow_up, { weekday: 'short', month: 'short', day: 'numeric' })}${c.next_time ? ' · ' + fmtTime(c.next_time) : ''} · ${c.next_note}` })), el('span', { class: 'muted', text: 'Open ›' })))))) : null,
-    el('div', { class: 'section-title', text: 'Delivered & set' }),
+    el('div', { class: 'section-title', text: '2nd meetings — delivered & set' }),
     rows.length ? el('div', { class: 'stack' }, rows.map(r => meetingCard(r.v, { kindLabel: r.label })))
       : el('div', { class: 'card empty', text: 'No 2nd meetings yet. Log one with “+ Log 2nd meeting”, or open a contact and tap “Tag as 2nd meeting” on a meeting in their history.' }),
     el('p', { class: 'muted', style: 'font-size:12.5px;margin-top:12px', text: 'Counted in KPIs as “2nd meetings”. A meeting counts if you tag it, or automatically when it’s another meeting with someone you’ve already met.' }))
+  const propPart = () => el('div', null,
+    el('div', { class: 'section-title', text: 'Proposals delivered' }),
+    props.length ? el('div', { class: 'stack' }, props.map(v => { const c = contactById(v.contact_id); const p = v.property_id ? propsFor(v.contact_id).find(x => String(x.id) === String(v.property_id)) : c && primaryProp(c)
+      return el('div', { class: 'card mcard' },
+        el('div', { class: 'mc-head' }, c ? el('span', { class: 'pri ' + (c.priority || 'C'), text: priTxt(c.priority || 'C'), title: priName(c.priority || 'C') }) : null,
+          el('div', null, el('div', { class: 'name', text: c?.name || 'Contact' }), el('div', { class: 'sub muted', text: `${fmt(v.talked_on, LONG)} · Proposal delivered` }))),
+        p?.address ? el('a', { class: 'call-addr', href: mapLink(p), target: '_blank', rel: 'noopener', text: '📍 ' + [p.address, p.city].filter(Boolean).join(', ') }) : null,
+        String(v.notes).replace(/^[^—]*—\s*/, '') !== String(v.notes) ? el('div', { class: 'mc-notes', text: String(v.notes).replace(/^[^—]*—\s*/, '') }) : null,
+        c?.next_follow_up ? el('div', { class: 'muted', style: 'font-size:13px', text: `Next: ${fmt(c.next_follow_up, LONG)}${c.next_time ? ' · ' + fmtTime(c.next_time) : ''}${c.next_note ? ' — ' + c.next_note : ''}` }) : null,
+        el('div', { class: 'actions' }, c ? el('button', { class: 'btn small primary', onclick: () => openContact(c.id) }, 'Open contact card') : null))
+    })) : el('div', { class: 'card empty', text: 'No proposals logged yet. Use “+ Log proposal delivered”, or the “+ Strategic analysis delivered” milestone on a contact.' }),
+    el('p', { class: 'muted', style: 'font-size:12.5px;margin-top:12px', text: 'Counted in KPIs as “Proposals (strategic analyses)”. Logging one moves the building to the BOV stage on your pipeline.' }))
+  return el('div', null,
+    el('div', { class: 'head' },
+      el('div', null, el('h1', { text: '2nd meetings / Proposals' }), el('p', { class: 'muted', text: `${yr}: ${n2y} 2nd meeting${n2y === 1 ? '' : 's'} · ${npy} proposal${npy === 1 ? '' : 's'} delivered` })),
+      el('div', { class: 'actions' },
+        el('button', { class: 'btn' + (sec === 'second' ? ' primary' : ''), onclick: () => openMeetingForm({ second: true }) }, '+ Log 2nd meeting'),
+        el('button', { class: 'btn' + (sec === 'props' ? ' primary' : ''), onclick: openProposalForm }, '+ Log proposal delivered'))),
+    el('div', { class: 'filters' },
+      el('button', { class: 'chip' + (sec === 'second' ? ' on' : ''), onclick: () => setSec('second') }, `2nd meetings (${rows.length})`),
+      el('button', { class: 'chip' + (sec === 'props' ? ' on' : ''), onclick: () => setSec('props') }, `Proposals delivered (${props.length})`)),
+    sec === 'props' ? propPart() : secondPart())
+}
+function openProposalForm() {
+  const who = contactSelect('')
+  who.firstChild.textContent = '— Who got the proposal —'
+  const date = el('input', { type: 'date', value: ymd(today()) })
+  const aboutWrap = el('label', { class: 'f' }, 'Building')
+  let about = propertyPicker('')
+  aboutWrap.append(about); aboutWrap.classList.add('hidden')
+  who.addEventListener('change', () => { const n = propertyPicker(who.value); about.replaceWith(n); about = n; aboutWrap.classList.toggle('hidden', !propsFor(who.value).length) })
+  const note = el('textarea', { rows: 4, placeholder: 'How it went, pricing you showed, their reaction, next step…' })
+  const err = el('div', { class: 'err' })
+  const save = el('button', { class: 'btn primary', type: 'submit' }, 'Save')
+  DRAWER.kind = null
+  showDrawer(el('form', { class: 'stack', onsubmit: async e => {
+    e.preventDefault()
+    const c = contactById(who.value); if (!c) { err.textContent = 'Pick the contact.'; return }
+    save.disabled = true
+    const { data: ins, error } = await sb.from('conversations').insert({ contact_id: c.id, talked_on: date.value, property_id: about.value || null, notes: 'Strategic analysis delivered' + (note.value.trim() ? ' — ' + note.value.trim() : '') }).select('id').single()
+    if (error) { err.textContent = error.message; save.disabled = false; return }
+    const moved = propsFor(c.id).filter(p => (about.value ? String(p.id) === String(about.value) : true) && ['Prospect', 'Contacted', 'Meeting'].includes(p.stage))
+    for (const p of moved) await sb.from('properties').update({ stage: 'BOV', stage_updated_at: nowIso() }).eq('id', p.id)
+    pushUndo(`proposal for ${c.name}`, async () => {
+      okq(await sb.from('conversations').delete().eq('id', ins.id))
+      for (const p of moved) okq(await sb.from('properties').update({ stage: p.stage, stage_updated_at: nowIso() }).eq('id', p.id))
+      await Promise.all([loadTable('conversations'), loadTable('properties')])
+    })
+    await Promise.all([loadTable('conversations'), loadTable('properties')])
+    toast('Proposal logged for ' + c.name); S.secTab = 'props'; closeDrawer(); render({ soft: true })
+  } },
+    el('h2', { text: 'Log a proposal delivered' }),
+    el('label', { class: 'f' }, 'Contact', who), el('label', { class: 'f' }, 'Date delivered', date), aboutWrap,
+    el('label', { class: 'f' }, 'Notes', note), err, el('div', { class: 'actions' }, save)))
 }
 function meetingsView() {
   const T = ymd(today())
