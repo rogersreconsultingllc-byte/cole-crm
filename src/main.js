@@ -36,7 +36,7 @@ const sb = createClient(SUPABASE_URL, SUPABASE_KEY)
 /* ---------- State ---------- */
 const S = {
   session: null,
-  contacts: [], convos: [], buyers: [], pins: [], props: [], phones: [], holiday: [],
+  contacts: [], convos: [], buyers: [], pins: [], props: [], phones: [], holiday: [], proposals: [],
   calling: {}, // contact id → contact_phones id picked as "who I'm calling"
   tab: localStorage.getItem('tab') || 'today',
   q: '', pri: new Set(), type: '',
@@ -44,7 +44,7 @@ const S = {
   calMonth: firstOfMonth(new Date()),
   live: false,
 }
-const TABLE_KEY = { contacts: 'contacts', conversations: 'convos', buyers: 'buyers', pins: 'pins', properties: 'props', contact_phones: 'phones', holiday_notes: 'holiday' }
+const TABLE_KEY = { contacts: 'contacts', conversations: 'convos', buyers: 'buyers', pins: 'pins', properties: 'props', contact_phones: 'phones', holiday_notes: 'holiday', proposals: 'proposals' }
 
 /* ---------- Helpers ---------- */
 function el(tag, attrs, ...kids) {
@@ -133,7 +133,7 @@ const dorInfo = code => { const n = parseInt(code, 10); return isNaN(n) ? null :
 
 /* ---------- Data ---------- */
 async function loadTable(t) {
-  const order = { contacts: 'name', conversations: 'talked_on', buyers: 'name', pins: 'created_at', properties: 'address', contact_phones: 'contact_id', holiday_notes: 'created_at' }[t]
+  const order = { contacts: 'name', conversations: 'talked_on', buyers: 'name', pins: 'created_at', properties: 'address', contact_phones: 'contact_id', holiday_notes: 'created_at', proposals: 'created_at' }[t]
   // Supabase returns at most 1,000 rows per request — page through so nothing is silently cut off
   const PAGE = 1000, rows = []
   for (let from = 0; ; from += PAGE) {
@@ -384,7 +384,7 @@ window.addEventListener('appinstalled', () => { INSTALL.prompt = null; toast('Co
 async function installApp() { const p = INSTALL.prompt; if (!p) return; p.prompt(); try { await p.userChoice } catch { } INSTALL.prompt = null; render({ soft: true }) }
 
 /* ---------- Shell ---------- */
-const TABS = [['today', 'Today'], ['contacts', 'Contacts'], ['prospects', 'Prospects'], ['pipeline', 'Pipeline'], ['map', 'Map'], ['calendar', 'Calendar'], ['buyers', 'Buyers'], ['meetings', 'Meetings'], ['second', '2nd meetings / Proposals'], ['notes', 'Notes'], ['holiday', 'Holiday notes'], ['kpis', 'KPIs'], ['caps', 'Cap Rates'], ['import', 'Import list']]
+const TABS = [['today', 'Today'], ['contacts', 'Contacts'], ['prospects', 'Prospects'], ['pipeline', 'Pipeline'], ['proposals', 'Proposals'], ['map', 'Map'], ['calendar', 'Calendar'], ['buyers', 'Buyers'], ['meetings', 'Meetings'], ['second', '2nd meetings / Proposals'], ['notes', 'Notes'], ['holiday', 'Holiday notes'], ['kpis', 'KPIs'], ['caps', 'Cap Rates'], ['import', 'Import list']]
 function dueCount() { const T = ymd(today()); return S.contacts.filter(c => c.next_follow_up && c.next_follow_up <= T).length }
 
 // Layout: 'side' (sidebar, default), 'compact' (icon-only sidebar) or 'classic' (original top tabs) — picked in the Look panel
@@ -420,6 +420,7 @@ const ICONS = {
   contacts: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14.8c1.7.8 2.7 2.6 3 5.2"/>',
   prospects: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/>',
   pipeline: '<rect x="3" y="4" width="4.5" height="16" rx="1.5"/><rect x="9.75" y="4" width="4.5" height="11" rx="1.5"/><rect x="16.5" y="4" width="4.5" height="6.5" rx="1.5"/>',
+  proposals: '<path d="M4 12.5C4 9 7.4 6.5 11.5 6.5c1 0 2 .1 2.9.4L17.5 5v3.4c1 .8 1.7 1.7 2 2.8H21v4h-1.9c-.5.9-1.2 1.6-2.1 2.2V20h-3v-1.5a11 11 0 0 1-4.5 0V20h-3v-2.7C4.9 16.2 4 14.5 4 12.5z"/><path d="M9.5 9.5h4"/><circle cx="16" cy="11.5" r=".6"/>',
   map: '<path d="M12 21s-6.5-6.1-6.5-11a6.5 6.5 0 0 1 13 0c0 4.9-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
   calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/>',
   buyers: '<rect x="3" y="7.5" width="18" height="12.5" rx="2"/><path d="M9 7.5V5.5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 5.5v2M3 12.5h18"/>',
@@ -502,7 +503,7 @@ function render({ soft } = {}) {
   return finishRender({ soft, app, top, main, wrap: null })
 }
 function finishRender({ soft, app, top, main, wrap }) {
-  const view = { today: todayView, contacts: contactsView, prospects: prospectsView, pipeline: pipelineView, calendar: calendarView, map: mapView, buyers: buyersView, meetings: meetingsView, notes: notesView, holiday: holidayView, kpis: kpiView, caps: capView, import: importView, second: secondView }[S.tab] || todayView
+  const view = { today: todayView, contacts: contactsView, prospects: prospectsView, pipeline: pipelineView, calendar: calendarView, map: mapView, buyers: buyersView, meetings: meetingsView, notes: notesView, holiday: holidayView, kpis: kpiView, caps: capView, import: importView, second: secondView, proposals: proposalsView }[S.tab] || todayView
   const active = document.activeElement
   const focused = soft && active && active.dataset && active.dataset.keep
   const caret = focused ? active.selectionStart : null
@@ -3978,6 +3979,166 @@ function secondView() {
       el('button', { class: 'chip' + (sec === 'props' ? ' on' : ''), onclick: () => setSec('props') }, `Proposals delivered (${props.length})`)),
     sec === 'props' ? propPart() : secondPart())
 }
+/* ---------- Proposals (piggy bank) ----------
+   Every proposal delivered, with the fee it's worth. The piggy bank is the total fee on proposals still open. */
+const FEE_PCT = 6 // starting fee % on a new proposal; each proposal keeps its own
+const PIG = { last: 0 } // amount showing now, so a change counts from the old total to the new one
+const feeOf = p => p.fee == null || p.fee === '' ? null : Number(p.fee)
+const SIGNED_STAGES = ['Listing', 'Under contract', 'Closed']
+// Won / Lost comes from the proposal, or from the building's pipeline stage if it has moved on since
+function proposalStatus(p) {
+  if (p.status !== 'Open') return p.status
+  const st = propById(p.property_id)?.stage
+  return SIGNED_STAGES.includes(st) ? 'Won' : st === 'Dead' ? 'Lost' : 'Open'
+}
+// A note only counts as contact if it says he reached out ("Sent a text…"), not if it's a reminder to himself
+const TOUCH_RE = /\b(sent|texted|emailed|e-mailed|mailed|called|spoke|talked|met|voicemail|replied)\b|^holiday text|^meeting (rescheduled|confirmed|moved|changed|cancel)/i
+const isTouch = v => convKind(v.notes) !== 'note' || TOUCH_RE.test(noteBody(v.notes))
+function lastContacted(cid) {
+  const T = ymd(today())
+  return [contactById(cid)?.last_contact, ...S.convos.filter(v => v.contact_id === cid && isTouch(v)).map(v => v.talked_on),
+    ...S.proposals.filter(p => p.contact_id === cid).map(p => p.delivered_on)]
+    .filter(d => d && String(d).slice(0, 10) <= T).map(d => String(d).slice(0, 10)).sort().pop() || null
+}
+const agoText = d => { const n = daysBetween(parse(d), today()); return n <= 0 ? 'today' : n === 1 ? 'yesterday' : `${n} days ago` }
+// Delivered proposals logged on a contact that have no row here yet (e.g. from the milestone button)
+function untrackedProposals() {
+  const seen = new Set()
+  return S.convos.filter(v => convKind(v.notes) === 'bov' && !S.proposals.some(p => p.contact_id === v.contact_id && (!v.property_id || !p.property_id || String(p.property_id) === String(v.property_id))))
+    .sort((a, b) => String(b.talked_on).localeCompare(String(a.talked_on)))
+    .filter(v => { const k = v.contact_id + '|' + (v.property_id || ''); if (seen.has(k)) return false; seen.add(k); return true })
+}
+function piggyBank(total) {
+  const wrap = el('div', { class: 'piggy', role: 'img', 'aria-label': `Piggy bank: ${money(total)} in open fees` })
+  wrap.innerHTML = `<svg viewBox="0 0 440 330" aria-hidden="true">
+    <defs>
+      <radialGradient id="pgBody" cx="38%" cy="26%" r="82%"><stop offset="0" stop-color="#ffd9e2"/><stop offset=".5" stop-color="#f7a9bd"/><stop offset="1" stop-color="#d9708f"/></radialGradient>
+      <linearGradient id="pgLeg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e58aa4"/><stop offset="1" stop-color="#c25f7e"/></linearGradient>
+      <radialGradient id="pgCoin" cx="38%" cy="32%" r="75%"><stop offset="0" stop-color="#fff0c2"/><stop offset=".55" stop-color="#e9bf66"/><stop offset="1" stop-color="#b98531"/></radialGradient>
+    </defs>
+    <ellipse cx="212" cy="312" rx="150" ry="11" fill="#000" opacity=".28"/>
+    <g class="pg-coin"><circle cx="205" cy="32" r="25" fill="url(#pgCoin)" stroke="#a87527" stroke-width="2"/><circle cx="205" cy="32" r="18.5" fill="none" stroke="#a87527" stroke-width="1.5" opacity=".6"/><text x="205" y="41" text-anchor="middle" font-size="25" font-weight="700" fill="#8a5c17">$</text></g>
+    <path d="M50 176c-24-3-33-24-20-34 11-8 23 5 13 13-8 6-18-2-16-11" fill="none" stroke="#d9708f" stroke-width="7" stroke-linecap="round"/>
+    <path d="M112 252h48v46a10 10 0 0 1-10 10h-28a10 10 0 0 1-10-10z" fill="url(#pgLeg)"/><path d="M250 252h48v46a10 10 0 0 1-10 10h-28a10 10 0 0 1-10-10z" fill="url(#pgLeg)"/>
+    <path d="M292 82c4-26 24-42 48-42 5 24-3 48-22 62z" fill="#e0809b"/>
+    <ellipse cx="205" cy="176" rx="160" ry="112" fill="url(#pgBody)"/>
+    <path d="M246 78c2-28 20-48 46-52 9 25 3 52-15 69z" fill="#f29cb3"/><path d="M257 78c3-18 13-31 27-36 4 16 0 31-11 43z" fill="#d9708f" opacity=".6"/>
+    <rect x="166" y="70" width="78" height="9" rx="4.5" fill="#8c3a55"/>
+    <ellipse cx="372" cy="176" rx="31" ry="40" fill="#f08fa9"/><ellipse cx="376" cy="176" rx="24" ry="32" fill="#f7b1c3"/>
+    <ellipse cx="371" cy="165" rx="4.5" ry="8" fill="#a84a68"/><ellipse cx="371" cy="188" rx="4.5" ry="8" fill="#a84a68"/>
+    <circle cx="322" cy="136" r="8.5" fill="#3b1a26"/><circle cx="325" cy="133" r="2.8" fill="#fff"/>
+    <path d="M326 212c8 8 20 9 29 3" fill="none" stroke="#a84a68" stroke-width="4.5" stroke-linecap="round"/>
+    <ellipse cx="120" cy="112" rx="42" ry="17" fill="#fff" opacity=".3" transform="rotate(-28 120 112)"/>
+    <text class="pg-amt" x="188" y="194" text-anchor="middle" fill="#4a1526"></text>
+    <text class="pg-lbl" x="188" y="222" text-anchor="middle" fill="#7a2f49">OPEN FEES</text>
+  </svg>`
+  const amt = wrap.querySelector('.pg-amt'), from = PIG.last
+  amt.setAttribute('font-size', money(total).length > 10 ? 38 : money(total).length > 8 ? 46 : 54)
+  const show = v => { amt.textContent = money(v) }
+  PIG.last = total
+  if (REDUCED || from === total) { show(total); return wrap }
+  if (total > from) wrap.classList.add('drop')
+  const t0 = performance.now()
+  const step = t => { const k = Math.max(0, Math.min(1, (t - t0) / 1100)); show(from + (total - from) * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(step) }
+  show(from); requestAnimationFrame(step)
+  return wrap
+}
+async function setProposalStatus(p, status) {
+  const before = p.status, prop = propById(p.property_id), stage = prop?.stage
+  try {
+    okq(await sb.from('proposals').update({ status, updated_at: nowIso() }).eq('id', p.id))
+    // Keep the pipeline in step: won = listing; reopening pulls a signed or dead building back to BOV
+    const to = status === 'Won' && !SIGNED_STAGES.includes(stage) ? 'Listing' : status === 'Open' && (SIGNED_STAGES.includes(stage) || stage === 'Dead') ? 'BOV' : null
+    const moved = prop && to
+    if (moved) okq(await sb.from('properties').update({ stage: to, stage_updated_at: nowIso(), updated_at: nowIso() }).eq('id', prop.id))
+    pushUndo(`proposal ${status.toLowerCase()}`, async () => {
+      okq(await sb.from('proposals').update({ status: before, updated_at: nowIso() }).eq('id', p.id))
+      if (moved) okq(await sb.from('properties').update({ stage, stage_updated_at: nowIso(), updated_at: nowIso() }).eq('id', prop.id))
+      await Promise.all([loadTable('proposals'), loadTable('properties')])
+    })
+    await Promise.all([loadTable('proposals'), loadTable('properties')])
+    toast(status === 'Won' ? 'Won — nice work' : status === 'Lost' ? 'Marked lost' : 'Back in the piggy bank')
+  } catch (x) { toast(x.message || String(x)) }
+  render({ soft: true })
+}
+// Price, fee % and fee $: price or % fills in the fee; typing a fee works the % back out
+function feeFields(p = {}) {
+  const price = el('input', { type: 'number', min: 0, step: 'any', inputmode: 'decimal', value: p.price ?? '', placeholder: '2000000' })
+  const pct = el('input', { type: 'number', min: 0, max: 100, step: 'any', inputmode: 'decimal', value: p.fee_pct ?? (p.fee != null ? '' : FEE_PCT) })
+  const fee = el('input', { type: 'number', min: 0, step: 'any', inputmode: 'decimal', value: p.fee ?? '', placeholder: 'Fills in from price × %' })
+  const calc = () => { fee.value = price.value !== '' && pct.value !== '' ? Math.round(Number(price.value) * Number(pct.value) / 100) : '' }
+  price.addEventListener('input', () => { if (pct.value !== '') calc() }); pct.addEventListener('input', calc)
+  fee.addEventListener('input', () => { pct.value = Number(price.value) > 0 && fee.value !== '' ? +(Number(fee.value) / Number(price.value) * 100).toFixed(3) : '' })
+  const n = i => i.value === '' ? null : Number(i.value)
+  return {
+    node: el('div', { class: 'stack' }, el('div', { class: 'row2' }, el('label', { class: 'f' }, 'Proposed price ($)', price), el('label', { class: 'f' }, 'Fee %', pct)), el('label', { class: 'f' }, 'Fee ($) — goes in the piggy bank', fee)),
+    values: () => ({ price: n(price), fee_pct: n(pct), fee: n(fee) }),
+  }
+}
+// Edit a proposal, or add one that was already logged on the contact (no id yet)
+function openProposalEdit(p) {
+  const c = contactById(p.contact_id)
+  const about = propertyPicker(p.contact_id, p.property_id)
+  if (p.id && !p.property_id) about.value = ''
+  const cur = propById(p.property_id)
+  if (cur?.stage === 'Dead') { about.append(el('option', { value: cur.id, text: [cur.address, cur.city].filter(Boolean).join(', ') })); about.value = cur.id }
+  const date = el('input', { type: 'date', value: p.delivered_on || '' })
+  const notes = el('textarea', { rows: 4, text: p.notes || '' })
+  const ff = feeFields(p), err = el('div', { class: 'err' }), save = el('button', { class: 'btn primary', type: 'submit' }, 'Save')
+  DRAWER.kind = null
+  showDrawer(el('form', { class: 'stack', onsubmit: async e => {
+    e.preventDefault(); save.disabled = true
+    const row = { ...ff.values(), property_id: about.value || null, delivered_on: date.value || null, notes: notes.value.trim() || null, updated_at: nowIso() }
+    const { error } = p.id ? await sb.from('proposals').update(row).eq('id', p.id) : await sb.from('proposals').insert({ ...row, contact_id: p.contact_id })
+    if (error) { err.textContent = error.message; save.disabled = false; return }
+    await loadTable('proposals'); toast('Proposal saved'); closeDrawer(); render({ soft: true })
+  } },
+    el('h2', { text: p.id ? 'Edit proposal' : 'Add to the piggy bank' }), el('div', { class: 'muted', text: c?.name || '' }),
+    el('label', { class: 'f' }, 'Building', about), ff.node, el('label', { class: 'f' }, 'Date delivered', date), el('label', { class: 'f' }, 'Notes', notes),
+    err, el('div', { class: 'actions' }, save,
+      p.id ? el('button', { class: 'btn danger', type: 'button', onclick: async () => {
+        if (!confirm('Remove this proposal from the list? The contact and call history stay.')) return
+        const { error } = await sb.from('proposals').delete().eq('id', p.id)
+        if (error) { err.textContent = error.message; return }
+        const { id, ...copy } = p
+        pushUndo('removed proposal', async () => { okq(await sb.from('proposals').insert(copy)); await loadTable('proposals') })
+        await loadTable('proposals'); closeDrawer(); toast('Proposal removed'); render({ soft: true })
+      } }, 'Remove') : null)))
+}
+function proposalRow(p) {
+  const c = contactById(p.contact_id), b = propById(p.property_id), st = proposalStatus(p), fee = feeOf(p), last = lastContacted(p.contact_id)
+  const stop = fn => e => { e.stopPropagation(); fn() }
+  return el('li', { class: 'item prow', onclick: () => c && openContact(c.id) },
+    el('div', { class: 'who' },
+      el('div', { class: 'name' }, b ? [b.address, b.city].filter(Boolean).join(', ') : c?.name || 'Proposal', st !== 'Open' ? el('span', { class: 'tag', text: st }) : null),
+      el('div', { class: 'sub', text: [b ? c?.name : null, p.delivered_on ? 'Delivered ' + fmt(p.delivered_on) : null, p.price != null ? moneyShort(p.price) + (p.fee_pct != null ? ` × ${+Number(p.fee_pct)}%` : '') : null].filter(Boolean).join(' · ') || '—' })),
+    el('div', { class: 'pr-last' }, el('small', { text: 'Last contacted' }), el('b', { text: last ? fmt(last) : '—' }), last ? el('span', { class: daysBetween(parse(last), today()) > 30 ? 'late' : 'muted', text: agoText(last) }) : null),
+    el('div', { class: 'pr-fee' }, fee != null ? el('b', { text: money(fee) }) : el('button', { class: 'btn small primary', onclick: stop(() => openProposalEdit(p)) }, 'Add fee')),
+    el('div', { class: 'pr-act' },
+      el('button', { class: 'btn small', onclick: stop(() => openProposalEdit(p)) }, 'Edit'),
+      st === 'Open' ? [el('button', { class: 'btn small', onclick: stop(() => setProposalStatus(p, 'Won')) }, 'Won'), el('button', { class: 'btn small', onclick: stop(() => setProposalStatus(p, 'Lost')) }, 'Lost')]
+        : el('button', { class: 'btn small', onclick: stop(() => setProposalStatus(p, 'Open')) }, 'Reopen')))
+}
+function proposalsView() {
+  const key = new Map(S.proposals.map(p => [p.id, lastContacted(p.contact_id) || '']))
+  const rows = [...S.proposals].sort((a, b) => key.get(a.id).localeCompare(key.get(b.id)) || a.id - b.id) // coldest first
+  const open = rows.filter(p => proposalStatus(p) === 'Open'), done = rows.filter(p => proposalStatus(p) !== 'Open')
+  const total = open.reduce((s, p) => s + (feeOf(p) || 0), 0), noFee = open.filter(p => feeOf(p) == null).length
+  const loose = untrackedProposals()
+  return el('div', null,
+    el('div', { class: 'head' },
+      el('div', null, el('h1', { text: 'Proposals' }), el('p', { class: 'muted', text: 'Fees out there for the taking' })),
+      el('div', { class: 'actions' }, el('button', { class: 'btn primary', onclick: openProposalForm }, '+ Log proposal'))),
+    el('div', { class: 'card piggy-card' }, piggyBank(total),
+      el('p', { class: 'muted', text: `${open.length} open proposal${open.length === 1 ? '' : 's'}` + (noFee ? ` · ${noFee} still need${noFee === 1 ? 's' : ''} a fee` : '') })),
+    el('div', { class: 'section-title', text: 'Open proposals · longest since contact first' }),
+    el('div', { class: 'card' }, open.length ? el('ul', { class: 'list' }, open.map(proposalRow)) : el('div', { class: 'empty', text: 'No open proposals. Tap “+ Log proposal” after you deliver one.' })),
+    loose.length ? [el('div', { class: 'section-title', text: 'Delivered, not in the piggy bank yet' }),
+      el('div', { class: 'card' }, el('ul', { class: 'list' }, loose.map(v => { const b = propById(v.property_id) || primaryProp({ id: v.contact_id })
+        const add = () => openProposalEdit({ contact_id: v.contact_id, property_id: b?.id, delivered_on: String(v.talked_on).slice(0, 10), price: b?.est_value ?? undefined, fee: b?.est_value ? Math.round(b.est_value * FEE_PCT / 100) : undefined, fee_pct: FEE_PCT })
+        return el('li', { class: 'item', onclick: add }, el('div', { class: 'who' }, el('div', { class: 'name', text: contactById(v.contact_id)?.name || 'Contact' }), el('div', { class: 'sub', text: [b?.address, 'Delivered ' + fmt(v.talked_on)].filter(Boolean).join(' · ') })), el('button', { class: 'btn small primary' }, 'Add fee')) })))] : null,
+    done.length ? [el('div', { class: 'section-title', text: 'Won & lost' }), el('div', { class: 'card' }, el('ul', { class: 'list' }, done.map(proposalRow)))] : null)
+}
 function openProposalForm() {
   const who = contactSelect('')
   who.firstChild.textContent = '— Who got the proposal —'
@@ -3986,6 +4147,7 @@ function openProposalForm() {
   let about = propertyPicker('')
   aboutWrap.append(about); aboutWrap.classList.add('hidden')
   who.addEventListener('change', () => { const n = propertyPicker(who.value); about.replaceWith(n); about = n; aboutWrap.classList.toggle('hidden', !propsFor(who.value).length) })
+  const ff = feeFields()
   const note = el('textarea', { rows: 4, placeholder: 'How it went, pricing you showed, their reaction, next step…' })
   const err = el('div', { class: 'err' })
   const save = el('button', { class: 'btn primary', type: 'submit' }, 'Save')
@@ -3996,18 +4158,21 @@ function openProposalForm() {
     save.disabled = true
     const { data: ins, error } = await sb.from('conversations').insert({ contact_id: c.id, talked_on: date.value, property_id: about.value || null, notes: 'Strategic analysis delivered' + (note.value.trim() ? ' — ' + note.value.trim() : '') }).select('id').single()
     if (error) { err.textContent = error.message; save.disabled = false; return }
+    const { data: pr, error: e2 } = await sb.from('proposals').insert({ ...ff.values(), contact_id: c.id, property_id: about.value || null, delivered_on: date.value || null, notes: note.value.trim() || null }).select('id').single()
+    if (e2) { await sb.from('conversations').delete().eq('id', ins.id); err.textContent = e2.message; save.disabled = false; return }
     const moved = propsFor(c.id).filter(p => (about.value ? String(p.id) === String(about.value) : true) && ['Prospect', 'Contacted', 'Meeting'].includes(p.stage))
     for (const p of moved) await sb.from('properties').update({ stage: 'BOV', stage_updated_at: nowIso() }).eq('id', p.id)
     pushUndo(`proposal for ${c.name}`, async () => {
+      okq(await sb.from('proposals').delete().eq('id', pr.id))
       okq(await sb.from('conversations').delete().eq('id', ins.id))
       for (const p of moved) okq(await sb.from('properties').update({ stage: p.stage, stage_updated_at: nowIso() }).eq('id', p.id))
-      await Promise.all([loadTable('conversations'), loadTable('properties')])
+      await Promise.all([loadTable('conversations'), loadTable('properties'), loadTable('proposals')])
     })
-    await Promise.all([loadTable('conversations'), loadTable('properties')])
+    await Promise.all([loadTable('conversations'), loadTable('properties'), loadTable('proposals')])
     toast('Proposal logged for ' + c.name); S.secTab = 'props'; closeDrawer(); render({ soft: true })
   } },
     el('h2', { text: 'Log a proposal delivered' }),
-    el('label', { class: 'f' }, 'Contact', who), el('label', { class: 'f' }, 'Date delivered', date), aboutWrap,
+    el('label', { class: 'f' }, 'Contact', who), el('label', { class: 'f' }, 'Date delivered', date), aboutWrap, ff.node,
     el('label', { class: 'f' }, 'Notes', note), err, el('div', { class: 'actions' }, save)))
 }
 function meetingsView() {

@@ -934,7 +934,7 @@ body { background: #050d1f; }
 .today-side .item .when { display: none; }
 @media (max-width: 1100px) { .today2 { grid-template-columns: 1fr; } .today-side { position: static; } }
 @media (max-width: 860px) {
-  .layout-side .shell { grid-template-columns: 1fr; }
+  .layout-side .shell { grid-template-columns: minmax(0, 1fr); }
   .side { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; padding: 12px; }
   .side-sub, .side-foot { display: none; }
   .side-nav { flex-direction: row; flex-basis: 100%; overflow-x: auto; }
@@ -1251,3 +1251,24 @@ body:has(.drawer) .tpanel { right: calc(min(560px, 100%) + 16px); }
 .side-foot .btn.small { padding: 4px 10px; font-size: 10px; }
 @media (max-height: 860px) { .side-nav button { padding: 4px 10px; } }
 @media (max-height: 640px) { .side-nav button { padding: 2px 10px; } .side .logo { font-size: 19px; } .side-sub { display: none; } }
+
+/* Proposals — piggy bank */
+.piggy-card { padding: 22px 18px 16px; text-align: center; }
+.piggy-card p { margin: 6px 0 0; }
+.piggy svg { display: block; width: min(440px, 100%); height: auto; margin: 0 auto; }
+.pg-amt { font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.pg-lbl { font-size: 14px; font-weight: 600; letter-spacing: .18em; }
+.piggy.drop .pg-coin { animation: pgdrop 1.1s ease-in both; }
+@keyframes pgdrop { 0% { transform: translateY(-34px); opacity: 0; } 25% { opacity: 1; } 70% { transform: translateY(48px); opacity: 1; } 71%, 80% { transform: translateY(48px); opacity: 0; } 81% { transform: none; opacity: 0; } 100% { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .piggy.drop .pg-coin { animation: none; } }
+.prow .pr-last { display: flex; flex-direction: column; width: 110px; font-size: 13px; line-height: 1.35; }
+.prow .pr-last small { color: var(--muted); font-size: 11px; }
+.prow .pr-last b { font-weight: 600; font-size: 14.5px; }
+.prow .pr-fee { width: 104px; text-align: right; font-variant-numeric: tabular-nums; }
+.prow .pr-fee b { color: var(--gold-ink); font-size: 16px; font-weight: 600; }
+.prow .pr-act { display: flex; gap: 6px; justify-content: flex-end; width: 178px; }
+@media (max-width: 800px) {
+  .prow { flex-wrap: wrap; }
+  .prow .who { flex: 1 1 100%; }
+  .prow .pr-last { flex: 1; } .prow .pr-act { width: 100%; justify-content: flex-start; }
+}
