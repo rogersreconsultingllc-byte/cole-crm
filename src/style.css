@@ -1256,8 +1256,9 @@ body:has(.drawer) .tpanel { right: calc(min(560px, 100%) + 16px); }
 .piggy-card { padding: 22px 18px 16px; text-align: center; }
 .piggy-card p { margin: 6px 0 0; }
 .piggy svg { display: block; width: min(440px, 100%); height: auto; margin: 0 auto; }
-.pg-amt { font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-.pg-lbl { font-size: 14px; font-weight: 600; letter-spacing: .18em; }
+.pg-neon { fill: none; stroke: #ffc53d; stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 3px #ffb020) drop-shadow(0 0 11px rgba(255,170,20,.75)); }
+.pg-amt { fill: #d8ffee; filter: drop-shadow(0 0 9px rgba(95,214,164,.75)); font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.pg-lbl { fill: #ffd97a; font-size: 14px; font-weight: 600; letter-spacing: .18em; }
 .piggy.drop .pg-coin { animation: pgdrop 1.1s ease-in both; }
 @keyframes pgdrop { 0% { transform: translateY(-34px); opacity: 0; } 25% { opacity: 1; } 70% { transform: translateY(48px); opacity: 1; } 71%, 80% { transform: translateY(48px); opacity: 0; } 81% { transform: none; opacity: 0; } 100% { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .piggy.drop .pg-coin { animation: none; } }

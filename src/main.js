@@ -4010,27 +4010,18 @@ function untrackedProposals() {
 }
 function piggyBank(total) {
   const wrap = el('div', { class: 'piggy', role: 'img', 'aria-label': `Piggy bank: ${money(total)} in open fees` })
-  wrap.innerHTML = `<svg viewBox="0 0 440 330" aria-hidden="true">
-    <defs>
-      <radialGradient id="pgBody" cx="38%" cy="26%" r="82%"><stop offset="0" stop-color="#ffd9e2"/><stop offset=".5" stop-color="#f7a9bd"/><stop offset="1" stop-color="#d9708f"/></radialGradient>
-      <linearGradient id="pgLeg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e58aa4"/><stop offset="1" stop-color="#c25f7e"/></linearGradient>
-      <radialGradient id="pgCoin" cx="38%" cy="32%" r="75%"><stop offset="0" stop-color="#fff0c2"/><stop offset=".55" stop-color="#e9bf66"/><stop offset="1" stop-color="#b98531"/></radialGradient>
-    </defs>
-    <ellipse cx="212" cy="312" rx="150" ry="11" fill="#000" opacity=".28"/>
-    <g class="pg-coin"><circle cx="205" cy="32" r="25" fill="url(#pgCoin)" stroke="#a87527" stroke-width="2"/><circle cx="205" cy="32" r="18.5" fill="none" stroke="#a87527" stroke-width="1.5" opacity=".6"/><text x="205" y="41" text-anchor="middle" font-size="25" font-weight="700" fill="#8a5c17">$</text></g>
-    <path d="M50 176c-24-3-33-24-20-34 11-8 23 5 13 13-8 6-18-2-16-11" fill="none" stroke="#d9708f" stroke-width="7" stroke-linecap="round"/>
-    <path d="M112 252h48v46a10 10 0 0 1-10 10h-28a10 10 0 0 1-10-10z" fill="url(#pgLeg)"/><path d="M250 252h48v46a10 10 0 0 1-10 10h-28a10 10 0 0 1-10-10z" fill="url(#pgLeg)"/>
-    <path d="M292 82c4-26 24-42 48-42 5 24-3 48-22 62z" fill="#e0809b"/>
-    <ellipse cx="205" cy="176" rx="160" ry="112" fill="url(#pgBody)"/>
-    <path d="M246 78c2-28 20-48 46-52 9 25 3 52-15 69z" fill="#f29cb3"/><path d="M257 78c3-18 13-31 27-36 4 16 0 31-11 43z" fill="#d9708f" opacity=".6"/>
-    <rect x="166" y="70" width="78" height="9" rx="4.5" fill="#8c3a55"/>
-    <ellipse cx="372" cy="176" rx="31" ry="40" fill="#f08fa9"/><ellipse cx="376" cy="176" rx="24" ry="32" fill="#f7b1c3"/>
-    <ellipse cx="371" cy="165" rx="4.5" ry="8" fill="#a84a68"/><ellipse cx="371" cy="188" rx="4.5" ry="8" fill="#a84a68"/>
-    <circle cx="322" cy="136" r="8.5" fill="#3b1a26"/><circle cx="325" cy="133" r="2.8" fill="#fff"/>
-    <path d="M326 212c8 8 20 9 29 3" fill="none" stroke="#a84a68" stroke-width="4.5" stroke-linecap="round"/>
-    <ellipse cx="120" cy="112" rx="42" ry="17" fill="#fff" opacity=".3" transform="rotate(-28 120 112)"/>
-    <text class="pg-amt" x="188" y="194" text-anchor="middle" fill="#4a1526"></text>
-    <text class="pg-lbl" x="188" y="222" text-anchor="middle" fill="#7a2f49">OPEN FEES</text>
+  wrap.innerHTML = `<svg viewBox="-10 -5 440 325" aria-hidden="true">
+    <g class="pg-neon">
+      <path d="M246 72c2-24 20-42 46-46 7 20 5 40-5 57M313 95c10-14 25-26 22-54-16 0-31 8-40 22"/>
+      <path d="M313 95c23 15 39 33 46 51M356 210c-10 22-30 42-58 56v32a8 8 0 0 1-8 8h-32a8 8 0 0 1-8-8v-14c-28 6-62 6-90 0v14a8 8 0 0 1-8 8h-32a8 8 0 0 1-8-8v-38C70 238 45 209 45 176 45 114 117 64 205 64c14 0 28 1 41 4"/>
+      <ellipse cx="374" cy="178" rx="23" ry="33"/>
+      <path d="M371 166v9M371 183v9M167 82h76M330 218c6 5 13 6 20 4"/>
+      <path d="M45 172c-22-1-31-21-19-31 11-8 23 5 13 13-7 5-15 0-15-7"/>
+      <circle cx="322" cy="140" r="4"/>
+    </g>
+    <g class="pg-neon"><g class="pg-coin"><circle cx="205" cy="32" r="21"/><path d="M212 25c-3-4-14-4-14 2 0 7 14 4 14 11 0 6-11 6-14 2M205 19v26"/></g></g>
+    <text class="pg-amt" x="192" y="192" text-anchor="middle"></text>
+    <text class="pg-lbl" x="192" y="221" text-anchor="middle">OPEN FEES</text>
   </svg>`
   const amt = wrap.querySelector('.pg-amt'), from = PIG.last
   amt.setAttribute('font-size', money(total).length > 10 ? 38 : money(total).length > 8 ? 46 : 54)
