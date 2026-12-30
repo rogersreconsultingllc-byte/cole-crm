@@ -59,7 +59,7 @@ function el(tag, attrs, ...kids) {
     else if (k.startsWith('on')) n.addEventListener(k.slice(2), v)
     else n.setAttribute(k, v === true ? '' : v)
   }
-  for (const k of kids.flat(3)) { if (k == null || k === false) continue; n.append(k.nodeType ? k : document.createTextNode(k)) }
+  for (const k of kids.flat(4)) { if (k == null || k === false) continue; n.append(k.nodeType ? k : document.createTextNode(k)) }
   return n
 }
 const pad = n => String(n).padStart(2, '0')
@@ -4008,8 +4008,58 @@ function untrackedProposals() {
     .sort((a, b) => String(b.talked_on).localeCompare(String(a.talked_on)))
     .filter(v => { const k = v.contact_id + '|' + (v.property_id || ''); if (seen.has(k)) return false; seen.add(k); return true })
 }
-function piggyBank(total) {
-  const wrap = el('div', { class: 'piggy', role: 'img', 'aria-label': `Piggy bank: ${money(total)} in open fees` })
+/* Fee after splits: what Cole keeps. Type the % or the dollars and the other fills in. */
+const netOf = p => p.net_fee == null || p.net_fee === '' ? null : Number(p.net_fee)
+const netFrom = (fee, split) => fee == null || split == null ? null : Math.round(fee * split / 100)
+const SPLIT = { draft: {}, all: '' } // half-typed values, so a live refresh doesn't wipe them
+async function saveSplits(changes, label) {
+  const old = changes.map(([p]) => [p.id, { split_pct: p.split_pct ?? null, net_fee: p.net_fee ?? null }])
+  const put = list => Promise.all(list.map(([id, row]) => sb.from('proposals').update({ ...row, updated_at: nowIso() }).eq('id', id).then(okq)))
+  try {
+    await put(changes.map(([p, row]) => [p.id, row]))
+    pushUndo(label, async () => { await put(old); await loadTable('proposals') })
+    await loadTable('proposals'); toast('Saved')
+  } catch (x) { await loadTable('proposals').catch(() => { }); toast(x.message || String(x)) }
+  render({ soft: true })
+}
+function splitInput(p, field) {
+  const key = field + p.id, isPct = field === 'split_pct', cur = p[field]
+  const shown = cur == null ? '' : isPct ? String(+Number(cur)) : Math.round(Number(cur)).toLocaleString()
+  const commit = () => {
+    if (!(key in SPLIT.draft)) return
+    const raw = SPLIT.draft[key].replace(/[$,%\s]/g, ''); delete SPLIT.draft[key]
+    const v = raw === '' ? null : Number(raw), fee = feeOf(p)
+    if (v != null && (!Number.isFinite(v) || v < 0 || (isPct && v > 100))) { toast(isPct ? 'Enter a percent from 0 to 100' : 'Enter a dollar amount'); render({ soft: true }); return }
+    if (v === (cur == null ? null : Number(cur))) { render({ soft: true }); return }
+    saveSplits([[p, isPct ? { split_pct: v, net_fee: netFrom(fee, v) } : { net_fee: v, split_pct: v != null && fee > 0 && v <= fee ? +(v / fee * 100).toFixed(3) : null }]], 'fee after splits')
+  }
+  return el('input', { class: 'sp-in', inputmode: 'decimal', 'data-keep': key, 'aria-label': isPct ? 'Your split %' : 'Your fee after splits', placeholder: isPct ? '%' : '$', value: SPLIT.draft[key] ?? shown,
+    oninput: e => { SPLIT.draft[key] = e.target.value },
+    onkeydown: e => { if (e.key === 'Enter') e.target.blur() },
+    onblur: e => { const n = e.target; setTimeout(() => { if (n.isConnected) commit() }, 0) } }) // still on the page = he left the box, not a refresh
+}
+function splitsPart(open) {
+  const all = el('input', { class: 'sp-in', inputmode: 'decimal', placeholder: '%', 'data-keep': 'spall', 'aria-label': 'Split % for every open proposal', value: SPLIT.all, oninput: e => { SPLIT.all = e.target.value } })
+  const apply = e => {
+    e.preventDefault()
+    const v = parseFloat(SPLIT.all), rows = open.filter(p => feeOf(p) != null)
+    if (!(v >= 0 && v <= 100)) { toast('Enter a percent from 0 to 100'); return }
+    if (!rows.length) { toast('Add a fee to a proposal first'); return }
+    SPLIT.all = ''; SPLIT.draft = {}; document.activeElement?.blur() // so Ctrl+Z undoes the split, not the typing
+    saveSplits(rows.map(p => [p, { split_pct: v, net_fee: netFrom(feeOf(p), v) }]), 'split on all proposals')
+  }
+  return [
+    el('div', { class: 'section-title', text: 'Fee after splits · open proposals' }),
+    el('form', { class: 'sp-all', onsubmit: apply }, el('span', { class: 'muted', text: 'Same split on all of them? You keep' }), all, el('span', { class: 'muted', text: '%' }), el('button', { class: 'btn small', type: 'submit' }, 'Apply to all')),
+    el('div', { class: 'card' }, open.length ? el('ul', { class: 'list' }, open.map(p => { const c = contactById(p.contact_id), b = propById(p.property_id), fee = feeOf(p)
+      return el('li', { class: 'item prow sprow' },
+        el('div', { class: 'who' }, el('div', { class: 'name', text: b ? [b.address, b.city].filter(Boolean).join(', ') : c?.name || 'Proposal' }), el('div', { class: 'sub', text: b ? c?.name || '' : '' })),
+        el('div', { class: 'sp-f' }, el('small', { text: 'Full fee' }), fee != null ? el('b', { text: money(fee) }) : el('button', { class: 'btn small', onclick: () => openProposalEdit(p) }, 'Add fee')),
+        el('label', { class: 'sp-f' }, el('small', { text: 'You keep %' }), splitInput(p, 'split_pct')),
+        el('label', { class: 'sp-f net' }, el('small', { text: 'After splits $' }), splitInput(p, 'net_fee'))) })) : el('div', { class: 'empty', text: 'No open proposals.' }))]
+}
+function piggyBank(total, label = 'OPEN FEES') {
+  const wrap = el('div', { class: 'piggy', role: 'img', 'aria-label': `Piggy bank: ${money(total)} ${label.toLowerCase()}` })
   wrap.innerHTML = `<svg viewBox="-10 -5 440 325" aria-hidden="true">
     <g class="pg-neon">
       <path d="M246 72c2-24 20-42 46-46 7 20 5 40-5 57M313 95c10-14 25-26 22-54-16 0-31 8-40 22"/>
@@ -4021,7 +4071,7 @@ function piggyBank(total) {
     </g>
     <g class="pg-neon"><g class="pg-coin"><circle cx="205" cy="32" r="21"/><path d="M212 25c-3-4-14-4-14 2 0 7 14 4 14 11 0 6-11 6-14 2M205 19v26"/></g></g>
     <text class="pg-amt" x="192" y="192" text-anchor="middle"></text>
-    <text class="pg-lbl" x="192" y="221" text-anchor="middle">OPEN FEES</text>
+    <text class="pg-lbl" x="192" y="221" text-anchor="middle">${label}</text>
   </svg>`
   const amt = wrap.querySelector('.pg-amt'), from = PIG.last
   amt.setAttribute('font-size', money(total).length > 10 ? 38 : money(total).length > 8 ? 46 : 54)
@@ -4079,7 +4129,9 @@ function openProposalEdit(p) {
   DRAWER.kind = null
   showDrawer(el('form', { class: 'stack', onsubmit: async e => {
     e.preventDefault(); save.disabled = true
-    const row = { ...ff.values(), property_id: about.value || null, delivered_on: date.value || null, notes: notes.value.trim() || null, updated_at: nowIso() }
+    const fees = ff.values()
+    if (p.split_pct != null) fees.net_fee = netFrom(fees.fee, Number(p.split_pct)) // keep the after-splits fee in step
+    const row = { ...fees, property_id: about.value || null, delivered_on: date.value || null, notes: notes.value.trim() || null, updated_at: nowIso() }
     const { error } = p.id ? await sb.from('proposals').update(row).eq('id', p.id) : await sb.from('proposals').insert({ ...row, contact_id: p.contact_id })
     if (error) { err.textContent = error.message; save.disabled = false; return }
     await loadTable('proposals'); toast('Proposal saved'); closeDrawer(); render({ soft: true })
@@ -4116,19 +4168,27 @@ function proposalsView() {
   const open = rows.filter(p => proposalStatus(p) === 'Open'), done = rows.filter(p => proposalStatus(p) !== 'Open')
   const total = open.reduce((s, p) => s + (feeOf(p) || 0), 0), noFee = open.filter(p => feeOf(p) == null).length
   const loose = untrackedProposals()
+  const sec = S.propTab || 'list', setSec = t => { S.propTab = t; render({ soft: true }) }
+  const net = open.reduce((s, p) => s + (netOf(p) || 0), 0), hasNet = open.some(p => netOf(p) != null), noNet = open.filter(p => netOf(p) == null).length
+  const cap = [`${open.length} open proposal${open.length === 1 ? '' : 's'}`]
+  if (sec === 'splits') { if (noNet) cap.push(`${noNet} still need${noNet === 1 ? 's' : ''} your split`) }
+  else { if (noFee) cap.push(`${noFee} still need${noFee === 1 ? 's' : ''} a fee`); if (hasNet) cap.push(`${money(net)} after splits`) }
   return el('div', null,
     el('div', { class: 'head' },
       el('div', null, el('h1', { text: 'Proposals' }), el('p', { class: 'muted', text: 'Fees out there for the taking' })),
       el('div', { class: 'actions' }, el('button', { class: 'btn primary', onclick: openProposalForm }, '+ Log proposal'))),
-    el('div', { class: 'card piggy-card' }, piggyBank(total),
-      el('p', { class: 'muted', text: `${open.length} open proposal${open.length === 1 ? '' : 's'}` + (noFee ? ` · ${noFee} still need${noFee === 1 ? 's' : ''} a fee` : '') })),
+    el('div', { class: 'filters' },
+      el('button', { class: 'chip' + (sec === 'list' ? ' on' : ''), onclick: () => setSec('list') }, `Proposals (${open.length})`),
+      el('button', { class: 'chip' + (sec === 'splits' ? ' on' : ''), onclick: () => setSec('splits') }, 'Fee after splits')),
+    el('div', { class: 'card piggy-card' }, sec === 'splits' ? piggyBank(net, 'AFTER SPLITS') : piggyBank(total), el('p', { class: 'muted', text: cap.join(' · ') })),
+    sec === 'splits' ? splitsPart(open) : [
     el('div', { class: 'section-title', text: 'Open proposals · longest since contact first' }),
     el('div', { class: 'card' }, open.length ? el('ul', { class: 'list' }, open.map(proposalRow)) : el('div', { class: 'empty', text: 'No open proposals. Tap “+ Log proposal” after you deliver one.' })),
     loose.length ? [el('div', { class: 'section-title', text: 'Delivered, not in the piggy bank yet' }),
       el('div', { class: 'card' }, el('ul', { class: 'list' }, loose.map(v => { const b = propById(v.property_id) || primaryProp({ id: v.contact_id })
         const add = () => openProposalEdit({ contact_id: v.contact_id, property_id: b?.id, delivered_on: String(v.talked_on).slice(0, 10), price: b?.est_value ?? undefined, fee: b?.est_value ? Math.round(b.est_value * FEE_PCT / 100) : undefined, fee_pct: FEE_PCT })
         return el('li', { class: 'item', onclick: add }, el('div', { class: 'who' }, el('div', { class: 'name', text: contactById(v.contact_id)?.name || 'Contact' }), el('div', { class: 'sub', text: [b?.address, 'Delivered ' + fmt(v.talked_on)].filter(Boolean).join(' · ') })), el('button', { class: 'btn small primary' }, 'Add fee')) })))] : null,
-    done.length ? [el('div', { class: 'section-title', text: 'Won & lost' }), el('div', { class: 'card' }, el('ul', { class: 'list' }, done.map(proposalRow)))] : null)
+    done.length ? [el('div', { class: 'section-title', text: 'Won & lost' }), el('div', { class: 'card' }, el('ul', { class: 'list' }, done.map(proposalRow)))] : null])
 }
 function openProposalForm() {
   const who = contactSelect('')
